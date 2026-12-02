@@ -460,6 +460,7 @@ function IndicadorDespesas() {
     const [placa,setPlaca] = React.useState([]);
     const [anoFab,setAnoFab] = React.useState([]);
     const [motorista,setMotorista] = React.useState([]);
+    const [tipo,setTipo] = React.useState([]);
     const [detalhe,setDetalhe] = React.useState(null);
     const [ordem,setOrdem] = React.useState('desc');
     const [revisao,setRevisao] = React.useState(0);
@@ -481,9 +482,11 @@ function IndicadorDespesas() {
     const base = atual?.dados?.linhas || [];
     const metas = new Map((atual?.dados?.metas || []).map(m=>[m.tipoId,m]));
     const anoDe = l=>String(l.anoFabricacao ?? 'sem');
+    const tipoDe = l=>String(l.tipoId ?? 'sem');
     const chavePlaca = l=>l.placa || 'sem';
     const contexto = base.filter(l=>(!placa.length || placa.includes(chavePlaca(l))) &&
-        (!anoFab.length || anoFab.includes(anoDe(l))) && (!motorista.length || motorista.includes(l.motoristaId)));
+        (!anoFab.length || anoFab.includes(anoDe(l))) && (!motorista.length || motorista.includes(l.motoristaId)) &&
+        (!tipo.length || tipo.includes(tipoDe(l))));
     const linhas = despesa.length ? contexto.filter(l=>despesa.includes(l.despesa)) : contexto;
     const soma = itens => itens.reduce((v,l)=>v+l.valor,0);
     const total = soma(linhas);
@@ -541,7 +544,7 @@ function IndicadorDespesas() {
         .map(([nome,itens])=>({nome,...comparar(consolidarPlacaMes(itens,[nome]),false)}))
         .sort((a,b)=>b.valor-a.valor);
     const pendentes = [...agrupar(linhas.filter(l=>l.conta!==null),l=>l.conta)].map(([conta,itens])=>[
-        conta,itens[0].descricao || '—',moedaDespesa(soma(itens)),
+        conta,conta,itens[0].descricao || '—',moedaDespesa(soma(itens)),
         h('span',{className:'muted'},'NÃO CADASTRADO')
     ]);
     const situacao = l=>l.meta===null ? null : Math.round(l.valor*100)<=Math.round(l.meta*100);
@@ -563,12 +566,12 @@ function IndicadorDespesas() {
                 : h('p',{className:'muted'},'Nenhum lançamento neste recorte.'));
     }
     function limpar() {
-        setInicio(hoje.slice(0,4)+'-01');setFim(hoje);setDespesa([]);setPlaca([]);setAnoFab([]);setMotorista([]);
+        setInicio(hoje.slice(0,4)+'-01');setFim(hoje);setDespesa([]);setPlaca([]);setAnoFab([]);setMotorista([]);setTipo([]);
     }
     if (detalhe) return h(DetalheIndicadorDespesas,{linha:detalhe,despesa,motorista,onVoltar:()=>setDetalhe(null)});
     const linhasOrdenadas = [...placasMes].sort((a,b)=>(ordem==='asc'?1:-1)*a.mes.localeCompare(b.mes) ||
         a.placa.localeCompare(b.placa));
-    const filtrosAvancados = [despesa,anoFab].filter(valores=>valores.length).length;
+    const filtrosAvancados = [despesa,anoFab,tipo].filter(valores=>valores.length).length;
     return h(React.Fragment,null,
         h('style',null,`
             .ind-despesas-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -597,7 +600,8 @@ function IndicadorDespesas() {
                     h('span',{className:'ind-filtros-seta','aria-hidden':true},'⌄')),
                 h('div',{className:'ind-filtros-extras'},
                     opcoes('Categoria de despesa',despesa,setDespesa,distintos(l=>l.despesa)),
-                    opcoes('Ano de fabricação',anoFab,setAnoFab,distintos(anoDe,l=>l.anoFabricacao ?? 'Não informado')))),
+                    opcoes('Ano de fabricação',anoFab,setAnoFab,distintos(anoDe,l=>l.anoFabricacao ?? 'Não informado')),
+                    opcoes('Tipo de veículo',tipo,setTipo,distintos(tipoDe,l=>l.tipo || 'Não informado')))),
             h('div',{className:'ind-acoes'},
                 h('button',{className:'btn btn-s btn-sm',type:'button',onClick:limpar},'Limpar filtros'),
                 h('button',{className:'btn btn-p btn-sm',type:'button',disabled:!valido || !atual,onClick:()=>setRevisao(r=>r+1)},'Atualizar dados'))),
@@ -641,7 +645,7 @@ function IndicadorDespesas() {
                 pendentes.length>0 && h('details',{className:'card ind-tabela'},
                     h('summary',null,'Contas sem classificação ('+pendentes.length+')'),
                     h('p',null,'Vincule as contas em Cadastros → Despesas e clique em Atualizar dados.'),
-                    tabelaIndicadorDespesas(['Conta','Descrição','Total','Motivo'],pendentes)))));
+                    tabelaIndicadorDespesas(['Código da conta','Descrição da conta','Total','Motivo'],pendentes)))));
 }
 
 function tabelaIndicadorDespesas(titulos, linhas) {
