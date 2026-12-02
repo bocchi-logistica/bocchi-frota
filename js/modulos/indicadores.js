@@ -94,8 +94,8 @@ function IndicadoresFrotaPesada() {
     const select = (nome, valor, mudar, opcoes) => h('label',null,nome,
         h('select',{value:valor,onChange:e=>mudar(e.target.value)},
             h('option',{value:''},'Todos'),opcoes.map(([id,texto])=>h('option',{key:id,value:id},texto))));
-    const card = (titulo, valor, detalhe, destaque) => h('details',{key:titulo,className:'card ind-kpi' + (destaque?' ind-destaque':'')},
-        h('summary',null,h('span',null,titulo),h('strong',{className:'ind-valor num'},valor)),
+    const card = (titulo, valor, detalhe, destaque) => h('div',{key:titulo,className:'card ind-kpi' + (destaque?' ind-destaque':'')},
+        h('small',{className:'ind-kpi-titulo'},titulo),h('strong',{className:'ind-valor num'},valor),
         h('small',null,detalhe));
     const dataTexto = data => data ? data.slice(8,10)+'/'+data.slice(5,7)+'/'+data.slice(0,4) : '—';
     const nomeMotoristas = linha => (linha.motoristas || []).map(m => m.nome).join(' / ') || 'Sem motorista identificado';
@@ -106,13 +106,12 @@ function IndicadoresFrotaPesada() {
         .ind-cabecalho h2{font-size:23px;line-height:1.3;margin:0 0 4px}
         .ind-cabecalho p{font-size:13px;color:var(--cinza);margin:0;line-height:1.5}
         .ind-periodo{font-size:12px;white-space:nowrap;color:var(--mata);background:#e8f0eb;padding:7px 11px;border-radius:8px;font-variant-numeric:tabular-nums}
-        .ind-kpis{display:grid;align-items:start;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-        .ind-kpi{min-width:0;padding:14px;border:1px solid var(--linha);box-shadow:0 2px 6px #173f2e08}
+        .ind-kpis{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+        .ind-kpi{display:grid;align-content:start;gap:4px;min-width:0;padding:9px 12px;border:1px solid var(--linha);box-shadow:0 2px 6px #173f2e08}
         .ind-kpi small{line-height:1.4;font-size:11px;color:var(--cinza)}
-        .ind-kpi summary,.ind-grafico summary{cursor:pointer;font-weight:700}
-        .ind-kpi summary span{font-size:12px}
-        .ind-kpi .ind-valor{display:block;font-size:clamp(16px,1.25vw,23px)}
-        .ind-kpi[open] small{display:block;margin-top:5px}
+        .ind-grafico summary{cursor:pointer;font-weight:700}
+        .ind-kpi .ind-kpi-titulo{font-size:12px;font-weight:700;color:inherit}
+        .ind-kpi .ind-valor{display:block;font-size:clamp(16px,1.25vw,22px)}
         .ind-valor{font-size:clamp(19px,1.45vw,25px);font-weight:800;line-height:1.3;overflow-wrap:anywhere}
         .ind-destaque{background:#edf5ef;border-color:#c1d6c9;color:var(--mata)}
         
@@ -142,9 +141,10 @@ function IndicadoresFrotaPesada() {
         .ind-barra>span{display:block;height:100%;border-radius:inherit}
         .ind-ranking-linha{display:grid;grid-template-columns:minmax(135px,1fr) repeat(2,minmax(0,2fr));align-items:center;gap:12px 20px;padding:9px 0;font-size:12px}
         .ind-ranking-linha+.ind-ranking-linha{border-top:1px solid #e9eeea}
-        .ind-ranking-medida{display:grid;grid-template-columns:minmax(12px,1fr) minmax(104px,auto);align-items:center;gap:8px}
+        .ind-ranking-medida{display:grid;grid-template-columns:max-content minmax(12px,1fr) minmax(92px,auto);align-items:center;gap:8px}
+        .ind-ranking-rotulo{font-size:11px;color:var(--cinza)}
         .ind-ranking-medida .num{text-align:right;white-space:nowrap}
-        @media(max-width:620px){.ind-ranking-linha{grid-template-columns:1fr;gap:6px}}
+        @media(max-width:860px){.ind-ranking-linha{grid-template-columns:1fr;gap:6px}}
         .ind-grafico-dados{max-height:280px;overflow-y:auto;display:grid;gap:3px;margin-top:10px}
         .ind-grafico-linha{display:grid;grid-template-columns:82px minmax(24px,1fr) minmax(112px,auto);gap:10px;align-items:center;width:100%;padding:7px 0;text-align:left;color:inherit;font-size:12px}
         button.ind-grafico-linha:hover{background:#f5f8f5;border-radius:6px}
@@ -242,7 +242,7 @@ function IndicadoresFrotaPesada() {
                     grafico('Faturamento total por mês',meses,'faturamento',moeda),
                     grafico('Peso transportado por placa',placas,'peso',v=>numero(v)+' t',p=>setPlaca(placa===p?'':p)),
                     grafico('Peso total por mês',meses,'peso',v=>numero(v)+' t')),
-                h(RankingMotoristasIndicadores,{linhas,moeda,numero}),
+                h(RankingMotoristasIndicadores,{linhas,moeda,numero,estado,cores,rotulos}),
                 h('details',{className:'card ind-tabela',style:{marginTop:16}},
                     h('summary',{style:{cursor:'pointer',fontWeight:700}},'Conferir valores por placa e mês ('+linhas.length+')'),
                     h('table',null,h('thead',null,h('tr',null,['Mês','Placa','Motorista(s) nas cargas','Ano fab.','Tipo','Cargas','Peso (t)','Faturamento','Meta','Diferença','Situação','Ações']
@@ -262,41 +262,43 @@ function agruparMotoristasIndicadores(linhas) {
     for (const linha of linhas) {
         for (const motorista of linha.motoristas || []) {
             if (!grupos.has(motorista.id)) grupos.set(motorista.id, {
-                id: motorista.id, nome: motorista.nome, faturamento: 0, peso: 0
+                id: motorista.id, nome: motorista.nome, faturamento: 0, peso: 0, meta: 0
             });
             const grupo = grupos.get(motorista.id);
             grupo.faturamento += motorista.faturamento;
             grupo.peso += motorista.peso;
+            // Mesma meta integral por placa/mês usada no filtro por motorista.
+            grupo.meta = grupo.meta === null || linha.meta == null ? null : grupo.meta + linha.meta;
         }
     }
     return [...grupos.values()].sort((a, b) =>
         b.faturamento - a.faturamento || a.nome.localeCompare(b.nome, 'pt-BR'));
 }
 
-function RankingMotoristasIndicadores({ linhas, moeda, numero }) {
+function RankingMotoristasIndicadores({ linhas, moeda, numero, estado, cores, rotulos }) {
     const h = React.createElement;
     const ranking = agruparMotoristasIndicadores(linhas);
     const medidas = [
-        ['faturamento', 'Faturamento', '#218454', moeda],
-        ['peso', 'Peso transportado', '#267a70', peso => numero(peso) + ' t']
-    ].map(([campo, rotulo, cor, formatar]) => ({
-        campo, rotulo, cor, formatar, max: Math.max(0, ...ranking.map(m => m[campo]))
+        ['faturamento', 'Faturamento', moeda],
+        ['peso', 'Peso', peso => numero(peso) + ' t']
+    ].map(([campo, rotulo, formatar]) => ({
+        campo, rotulo, formatar, max: Math.max(0, ...ranking.map(m => m[campo]))
     }));
     return h('details', { className: 'card ind-grafico' },
         h('summary', null, 'Faturamento e peso transportado por motorista'),
-        h('div', { className: 'ind-legenda', style: { marginTop: 10 } },
-            medidas.map(m => h('span', { key: m.campo },
-                h('i', { 'aria-hidden': true, style: { background: m.cor } }), m.rotulo))),
         h('div', { className: 'ind-grafico-dados' },
             ranking.map(motorista => h('div', { key: motorista.id, className: 'ind-ranking-linha' },
                 h('strong', null, motorista.nome),
                 medidas.map(m => {
                     const valor = motorista[m.campo];
                     const largura = m.max > 0 ? Math.max(0, valor / m.max * 100) : 0;
-                    return h('div', { key: m.campo, className: 'ind-ranking-medida' },
+                    const situacao = m.campo === 'faturamento' ? estado(motorista) : 'sem';
+                    const meta = situacao === 'sem' ? rotulos.sem : rotulos[situacao] + ' · Meta ' + moeda(motorista.meta);
+                    return h('div', { key: m.campo, className: 'ind-ranking-medida', title: meta },
+                        h('span', { className: 'ind-ranking-rotulo' }, m.rotulo),
                         h('span', { className: 'ind-barra', 'aria-hidden': true },
-                            h('span', { style: { width: largura + '%', background: m.cor } })),
-                        h('span', { className: 'num', 'aria-label': m.rotulo + ': ' + m.formatar(valor) }, m.formatar(valor)));
+                            h('span', { style: { width: largura + '%', background: cores[situacao] } })),
+                        h('span', { className: 'num', 'aria-label': m.formatar(valor) + ' · ' + meta }, m.formatar(valor)));
                 })))));
 }
 
