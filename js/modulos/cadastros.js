@@ -361,6 +361,7 @@ function AdmCadastros({ st, setSt, toast, user }) {
                 podeSub('cadastro.tipos_veiculo') && React.createElement("button", { className: 'subtab' + (sub === 'tipos' ? ' on' : ''), onClick: () => setSub('tipos') }, "Tipos de ve\u00EDculo"),
                 podeSub('cadastro.veiculos') && React.createElement("button", { className: 'subtab' + (sub === 'frota' ? ' on' : ''), onClick: () => setSub('frota') }, "Ve\u00EDculos"),
                 podeSub('cadastro.vinculos') && React.createElement("button", { className: 'subtab' + (sub === 'vinculos' ? ' on' : ''), onClick: () => setSub('vinculos') }, "V\u00EDnculos"),
+                podeSub('cadastro.perfis') && React.createElement("button", { className: 'subtab' + (sub === 'despesas' ? ' on' : ''), onClick: () => setSub('despesas') }, "Despesas"),
                 podeSub('cadastro.perfis') && React.createElement("button", { className: 'subtab' + (sub === 'perfis' ? ' on' : ''), onClick: () => setSub('perfis') }, "Perfis"))),
         erroCad && React.createElement("div", { className: "aviso-box", style: { borderColor: '#b42318', color: '#b42318' } },
             erroCad,
@@ -368,6 +369,7 @@ function AdmCadastros({ st, setSt, toast, user }) {
                 React.createElement("button", { className: "btn btn-s btn-sm", onClick: carregar }, "Tentar novamente"))),
         carregandoCad && React.createElement("div", { className: "card" },
             React.createElement("div", { className: "muted" }, "Carregando cadastros do banco D1 de homologação...")),
+        sub === 'despesas' && podeSub('cadastro.perfis') && React.createElement(CadastroDespesas, { toast }),
         sub === 'usuarios' && podeSub('cadastro.usuarios') && !carregandoCad && !erroCad && React.createElement(React.Fragment, null,
             React.createElement("div", null,
                 React.createElement("button", { className: "btn btn-p", onClick: () => { setSenhaVisivel(false); const p = cad.perfis.find(x => x.titulo === 'MOTORISTA'); setEdit({ nome: '', usuarioId: proximoUsuarioId(), login: '', telefone: '', perfil: p?.titulo || '', perfilAcessoId: p?.itemId || '', tipoFrotaAcesso: 'FROTA PESADA', ativo: true, novaSenha: '', acessoCargas: false, acessoPremiacao: false, acessoChecklist: false, acessoSinistros: false, acessoAgendamentos: false, acessoHistorico: false }); } }, "+ Novo usu\u00E1rio")),
@@ -811,3 +813,45 @@ function AdmCadastros({ st, setSt, toast, user }) {
 }
 
 
+
+function CadastroDespesas({ toast }) {
+    const h = React.createElement;
+    const vazio = { codigo: '', descricao: '', despesa: '' };
+    const [contas, setContas] = useState([]);
+    const [form, setForm] = useState(vazio);
+    const [ocupado, setOcupado] = useState(true);
+    const [erro, setErro] = useState('');
+    const atualizar = async () => setContas((await ApiService._req('GET', '/admin/despesas/contas')).contas);
+    useEffect(() => { atualizar().catch(e => setErro(e.message)).finally(() => setOcupado(false)); }, []);
+    async function salvar(e) {
+        e.preventDefault();
+        setOcupado(true);
+        setErro('');
+        try {
+            await ApiService._req('POST', '/admin/despesas/contas', form);
+            await atualizar();
+            setForm(vazio);
+            toast('Conta contábil salva.');
+        } catch (e) { setErro(e.message); }
+        finally { setOcupado(false); }
+    }
+    return h('section', { className: 'card' },
+        h('h3', null, 'Despesas por conta contábil'),
+        erro && h('div', { className: 'erro-box', role: 'alert' }, erro),
+        h('form', { onSubmit: salvar },
+            h('div', { className: 'grid3' }, [
+                ['codigo', 'Conta contábil', 18], ['descricao', 'Descrição da conta', 250], ['despesa', 'Despesa', 120]
+            ].map(([campo, label, maxLength]) => h('label', { key: campo }, label,
+                h('input', { value: form[campo], required: true, maxLength,
+                    inputMode: campo === 'codigo' ? 'numeric' : undefined,
+                    list: campo === 'despesa' ? 'categorias-despesas' : undefined,
+                    onChange: e => setForm({ ...form, [campo]: e.target.value }) })))),
+            h('datalist', { id: 'categorias-despesas' }, [...new Set(contas.map(c => c.despesa))].sort()
+                .map(despesa => h('option', { key: despesa, value: despesa }))),
+            h('button', { className: 'btn btn-p', disabled: ocupado }, 'Salvar conta')),
+        h('div', { style: { overflowX: 'auto' } }, h('table', null,
+            h('thead', null, h('tr', null, ['Conta', 'Descrição', 'Despesa', 'Ação'].map(label => h('th', { key: label, scope: 'col' }, label)))),
+            h('tbody', null, contas.map(c => h('tr', { key: c.codigo },
+                h('td', null, c.codigo), h('td', null, c.descricao), h('td', null, c.despesa),
+                h('td', null, h('button', { type: 'button', className: 'btn btn-s', disabled: ocupado, onClick: () => setForm(c) }, 'Editar'))))))));
+}
