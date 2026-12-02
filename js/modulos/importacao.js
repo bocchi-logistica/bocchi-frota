@@ -1,5 +1,16 @@
 /* ================= ADM: IMPORTAÇÃO ================= */
-function AdmImportar({ st, setSt, toast }) {
+function AdmImportar(props) {
+    const [aba, setAba] = useState('cargas');
+    return React.createElement(React.Fragment, null,
+        React.createElement("div", { className: "subtabs" },
+            [["cargas", "Importar cargas"], ["despesas", "Importar despesas"]].map(([id, label]) =>
+                React.createElement("button", { key: id, type: "button",
+                    className: "subtab" + (aba === id ? " on" : ""), onClick: () => setAba(id) }, label))),
+        React.createElement("div", { hidden: aba !== 'cargas' }, React.createElement(AdmImportarCargas, props)),
+        React.createElement("div", { hidden: aba !== 'despesas' }, React.createElement(AdmImportarDespesas, props)));
+}
+
+function AdmImportarCargas({ st, setSt, toast }) {
     const [resumo, setResumo] = useState(null);
     const [competenciasSelecionadas, setCompetenciasSelecionadas] = useState([]);
     const [placaSelecionada, setPlacaSelecionada] = useState('');
@@ -219,4 +230,110 @@ function AdmImportar({ st, setSt, toast }) {
                     React.createElement("button", { className: "btn btn-g", onClick: () => setResumo(null), disabled: enviando }, "Cancelar"),
                     React.createElement("button", { className: "btn btn-p grow", onClick: confirmar, disabled: enviando || !cargasFiltradas.length }, enviando ? 'Importando em lotes...' : 'Confirmar importação'))),
         React.createElement("div", { className: "aviso-box" }, "A planilha completa \u00E9 lida apenas no navegador. Somente as compet\u00EAncias, placa e per\u00EDodo selecionados s\u00E3o enviados \u00E0 API. Cargas iguais s\u00E3o mantidas, alteradas s\u00E3o atualizadas e novas s\u00E3o inclu\u00EDdas.")));
+}
+
+const COLUNAS_DESPESAS = {
+    NEGOCIO: 'negocio', EMPRESA: 'empresa', DATA: 'data', 'CODIGO ITEM': 'item',
+    'DESCRICAO ITEM': 'descricaoItem', CLIFOR: 'clifor', 'NOME CLIFOR': 'nomeClifor',
+    'CENTRO CUSTO': 'centroCusto', 'DESCRICAO CENTRO CUSTO': 'descricaoCentroCusto',
+    'CONTA CONTABIL': 'conta', 'DESCRICAO CONTA CONTABIL': 'descricaoConta',
+    ORIGEM: 'origem', LOTE: 'lote', 'N° DOCUMENTO': 'documento', 'QT DOC': 'quantidade', VALOR: 'valor'
+};
+const ROTULO_CONTA_NOVA = 'NÃO CADASTRADO';
+
+function lerPlanilhaDespesas(workbook) {
+    const aba = workbook.SheetNames.find(nome => nome.trim().toUpperCase() === 'CUSTOS');
+    if (!aba) throw new Error('A aba CUSTOS não foi encontrada.');
+    const linhas = XLSX.utils.sheet_to_json(workbook.Sheets[aba], { header: 1, defval: '' });
+    const normalizar = v => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+        .trim().toUpperCase().replace(/\s+/g, ' ');
+    const chaves = Object.keys(COLUNAS_DESPESAS);
+    const indice = linhas.findIndex(linha => chaves.every(c => linha.map(normalizar).includes(c)));
+    if (indice < 0) throw new Error('Confira o cabeçalho do relatório de custos.');
+    const cabecalho = linhas[indice].map(normalizar);
+    const colunas = chaves.map(c => [COLUNAS_DESPESAS[c], cabecalho.indexOf(c)]);
+    const pad = n => String(n).padStart(2, '0');
+    const lancamentos = [];
+    for (const [i, linha] of linhas.slice(indice + 1).entries()) {
+        if (linha.every(v => v === '')) continue;
+        const dados = Object.fromEntries(colunas.map(([k, j]) => [k, String(linha[j] ?? '').trim()]));
+        const valor = linha[cabecalho.indexOf('VALOR')];
+        const dataExcel = /^\d+(\.\d+)?$/.test(dados.data)
+            ? XLSX.SSF.parse_date_code(Number(dados.data), { date1904: workbook.Workbook?.WBProps?.date1904 })
+            : null;
+        if (dataExcel) dados.data = [dataExcel.y, pad(dataExcel.m), pad(dataExcel.d)].join('-');
+        else dados.data = dados.data.replace(/^(\d{2})\/(\d{2})\/(\d{4})$/, '$3-$2-$1');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dados.data) || !/^\d{1,18}$/.test(dados.conta) ||
+            !dados.empresa || !dados.centroCusto || !Number.isFinite(valor)) {
+            throw new Error('Linha ' + (indice + i + 2) + ': confira data, conta, empresa, centro de custo e valor.');
+        }
+        lancamentos.push({ ...dados, valor });
+    }
+    if (!lancamentos.length) throw new Error('O arquivo não contém lançamentos.');
+    return lancamentos;
+}
+
+function AdmImportarDespesas({ toast }) {
+    const h = React.createElement;
+    const [previa, setPrevia] = useState(null);
+    const [ocupado, setOcupado] = useState(false);
+    const [erroDespesa, setErroDespesa] = useState('');
+    const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    async function carregar(arquivo) {
+        if (!arquivo) return;
+        setOcupado(true);
+        setPrevia(null);
+        setErroDespesa('');
+        try {
+            const [buffer, cadastro] = await Promise.all([
+                arquivo.arrayBuffer(), ApiService._req('GET', '/admin/despesas/contas')
+            ]);
+            const linhas = lerPlanilhaDespesas(XLSX.read(buffer));
+            const contas = new Map(cadastro.contas.map(c => [c.codigo, c.despesa]));
+            const grupos = new Map();
+            let total = 0;
+            let semCadastro = 0;
+            for (const linha of linhas) {
+                const grupo = grupos.get(linha.conta) || {
+                    codigo: linha.conta, descricao: linha.descricaoConta,
+                    despesa: contas.get(linha.conta) || ROTULO_CONTA_NOVA, valor: 0, quantidade: 0
+                };
+                grupo.valor += linha.valor;
+                grupo.quantidade++;
+                total += linha.valor;
+                if (!contas.has(linha.conta)) semCadastro++;
+                grupos.set(linha.conta, grupo);
+            }
+            setPrevia({ arquivo: arquivo.name, linhas, grupos: [...grupos.values()], total, semCadastro });
+        } catch (e) { setErroDespesa(e.message); }
+        finally { setOcupado(false); }
+    }
+    async function gravar() {
+        setOcupado(true);
+        setErroDespesa('');
+        try {
+            const r = await ApiService._req('POST', '/admin/despesas/importar', { linhas: previa.linhas });
+            toast(r.novas + ' gravados · ' + r.repetidas + ' já importados.');
+            setPrevia(null);
+        } catch (e) { setErroDespesa(e.message); }
+        finally { setOcupado(false); }
+    }
+    return h('section', { className: 'card' },
+        h('h3', null, 'Importar despesas'),
+        h('label', null, 'Relatório de custos (.xlsx ou .xlsm)',
+            h('input', { type: 'file', accept: '.xlsx,.xlsm', disabled: ocupado, onChange: e => {
+                void carregar(e.target.files[0]);
+                e.target.value = '';
+            } })),
+        ocupado && h('p', { role: 'status' }, 'Processando despesas…'),
+        erroDespesa && h('div', { className: 'erro-box', role: 'alert' }, erroDespesa),
+        previa && h(React.Fragment, null,
+            h('p', null, previa.arquivo + ' · ' + previa.linhas.length + ' lançamentos · ' + moeda.format(previa.total)),
+            previa.semCadastro > 0 && h('p', null, previa.semCadastro + ' lançamentos com conta NÃO CADASTRADA. Cadastre a conta em Cadastros → Despesas para classificá-los.'),
+            h('div', { style: { overflowX: 'auto' } }, h('table', null,
+                h('thead', null, h('tr', null, ['Conta', 'Descrição', 'Despesa', 'Lançamentos', 'Valor'].map(label => h('th', { key: label, scope: 'col' }, label)))),
+                h('tbody', null, previa.grupos.map(g => h('tr', { key: g.codigo },
+                    h('td', null, g.codigo), h('td', null, g.descricao), h('td', null, g.despesa),
+                    h('td', null, g.quantidade), h('td', null, moeda.format(g.valor))))))),
+            h('button', { type: 'button', className: 'btn btn-p', disabled: ocupado, onClick: gravar }, 'Confirmar importação')));
 }
