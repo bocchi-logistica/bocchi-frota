@@ -26,11 +26,19 @@ function AdmIndicadores({ user }) {
                 h('p', null, 'Os indicadores da frota leve serão disponibilizados nesta subtela.')));
 }
 
+function cabecalhoOrdenacaoData(rotulo, ordem, alternar) {
+    const h = React.createElement;
+    return h('th', { key: rotulo, scope: 'col', 'aria-sort': ordem === 'asc' ? 'ascending' : 'descending' },
+        h('button', { type: 'button', className: 'ind-ordenar-data', onClick: alternar },
+            rotulo, h('span', { 'aria-hidden': true }, ordem === 'asc' ? '↑' : '↓')));
+}
+
 function IndicadoresFrotaPesada() {
     const h = React.createElement;
     const mesAtual = HOJE.slice(0, 7);
     const [inicio, setInicio] = React.useState(mesAtual);
     const [fim, setFim] = React.useState(mesAtual);
+    const [ordemMes, setOrdemMes] = React.useState('desc');
     const [paginaIndicador, setPaginaIndicador] = React.useState('faturamento');
     const [motorista, setMotorista] = React.useState('');
     const [anoFabricacao, setAnoFabricacao] = React.useState('');
@@ -89,6 +97,7 @@ function IndicadoresFrotaPesada() {
     };
     const placas = agrupar('placa').sort((a,b) => b.faturamento-a.faturamento);
     const meses = agrupar('mes').sort((a,b) => a.nome.localeCompare(b.nome));
+    const linhasPorMes = [...linhas].sort((a,b) => ordemMes === 'asc' ? a.mes.localeCompare(b.mes) : b.mes.localeCompare(a.mes));
     const naMeta = linhas.filter(linha => estado(linha) === 'dentro').length;
     const comMeta = linhas.filter(linha => linha.meta !== null).length;
     const select = (nome, valor, mudar, opcoes) => h('label',null,nome,
@@ -139,12 +148,17 @@ function IndicadoresFrotaPesada() {
         .ind-grafico summary{font-size:15px;line-height:1.4}
         .ind-barra{height:10px;border-radius:10px;background:#e9eeea}
         .ind-barra>span{display:block;height:100%;border-radius:inherit}
-        .ind-ranking-linha{display:grid;grid-template-columns:minmax(135px,1fr) repeat(2,minmax(0,2fr));align-items:center;gap:12px 20px;padding:9px 0;font-size:12px}
-        .ind-ranking-linha+.ind-ranking-linha{border-top:1px solid #e9eeea}
-        .ind-ranking-medida{display:grid;grid-template-columns:max-content minmax(12px,1fr) minmax(92px,auto);align-items:center;gap:8px}
-        .ind-ranking-rotulo{font-size:11px;color:var(--cinza)}
+        .ind-ranking-rolagem{max-height:280px;overflow:auto;margin-top:8px}
+        .ind-ranking-tabela{width:100%;table-layout:fixed;font-size:12px}
+        .ind-ranking-tabela th{position:sticky;top:0;z-index:1;background:var(--branco)}
+        .ind-ranking-tabela :is(th,td){padding:6px 8px}
+        .ind-ranking-tabela th:first-child{width:30%}
+        .ind-ranking-tabela td:first-child{overflow-wrap:anywhere}
+        .ind-ranking-medida{display:grid;grid-template-columns:minmax(0,180px) max-content;align-items:center;justify-content:space-between;gap:6px}
         .ind-ranking-medida .num{text-align:right;white-space:nowrap}
-        @media(max-width:860px){.ind-ranking-linha{grid-template-columns:1fr;gap:6px}}
+        .ind-ordenar-data{display:inline-flex;gap:5px;align-items:center;color:var(--mata);font:inherit;text-transform:inherit;cursor:pointer;padding:3px 2px}
+        .ind-ordenar-data:hover{text-decoration:underline}
+        @media(max-width:620px){.ind-ranking-tabela th:first-child{width:39%}.ind-ranking-tabela :is(th,td){padding:5px}.ind-ranking-medida{grid-template-columns:1fr;gap:4px}.ind-ranking-medida .num{text-align:left}}
         .ind-grafico-dados{max-height:280px;overflow-y:auto;display:grid;gap:3px;margin-top:10px}
         .ind-grafico-linha{display:grid;grid-template-columns:82px minmax(24px,1fr) minmax(112px,auto);gap:10px;align-items:center;width:100%;padding:7px 0;text-align:left;color:inherit;font-size:12px}
         button.ind-grafico-linha:hover{background:#f5f8f5;border-radius:6px}
@@ -246,8 +260,10 @@ function IndicadoresFrotaPesada() {
                 h('details',{className:'card ind-tabela',style:{marginTop:16}},
                     h('summary',{style:{cursor:'pointer',fontWeight:700}},'Conferir valores por placa e mês ('+linhas.length+')'),
                     h('table',null,h('thead',null,h('tr',null,['Mês','Placa','Motorista(s) nas cargas','Ano fab.','Tipo','Cargas','Peso (t)','Faturamento','Meta','Diferença','Situação','Ações']
-                        .map(t=>h('th',{key:t,scope:'col'},t)))),
-                        h('tbody',null,linhas.map(l=>h('tr',{key:l.mes+'/'+l.placa},
+                        .map(t=>t==='Mês'
+                            ? cabecalhoOrdenacaoData(t, ordemMes, () => setOrdemMes(v => v === 'asc' ? 'desc' : 'asc'))
+                            : h('th',{key:t,scope:'col'},t)))),
+                        h('tbody',null,linhasPorMes.map(l=>h('tr',{key:l.mes+'/'+l.placa},
                             [mesTexto(l.mes),l.placa,
                                 h('span',{title:(l.motoristas||[]).map(m=>m.nome+': cargas de '+dataTexto(m.inicio)+' a '+dataTexto(m.fim)).join(' | ')},nomeMotoristas(l)),
                                 l.anoFabricacao || '—',l.tipo,l.cargas,numero(l.peso),moeda(l.faturamento),l.meta===null?'—':moeda(l.meta),
@@ -286,30 +302,32 @@ function RankingMotoristasIndicadores({ linhas, moeda, numero, estado, cores, ro
     }));
     return h('details', { className: 'card ind-grafico' },
         h('summary', null, 'Faturamento e peso transportado por motorista'),
-        h('div', { className: 'ind-grafico-dados' },
-            ranking.map(motorista => h('div', { key: motorista.id, className: 'ind-ranking-linha' },
-                h('strong', null, motorista.nome),
+        h('div', { className: 'ind-ranking-rolagem' }, h('table', { className: 'ind-ranking-tabela' },
+            h('thead', null, h('tr', null, ['Motorista', ...medidas.map(m => m.rotulo)].map(rotulo =>
+                h('th', { key: rotulo, scope: 'col' }, rotulo)))),
+            h('tbody', null, ranking.map(motorista => h('tr', { key: motorista.id },
+                h('td', null, h('strong', null, motorista.nome)),
                 medidas.map(m => {
                     const valor = motorista[m.campo];
                     const largura = m.max > 0 ? Math.max(0, valor / m.max * 100) : 0;
                     const situacao = m.campo === 'faturamento' ? estado(motorista) : 'sem';
                     const meta = situacao === 'sem' ? rotulos.sem : rotulos[situacao] + ' · Meta ' + moeda(motorista.meta);
-                    return h('div', { key: m.campo, className: 'ind-ranking-medida', title: meta },
-                        h('span', { className: 'ind-ranking-rotulo' }, m.rotulo),
+                    return h('td', { key: m.campo }, h('div', { className: 'ind-ranking-medida', title: meta },
                         h('span', { className: 'ind-barra', 'aria-hidden': true },
                             h('span', { style: { width: largura + '%', background: cores[situacao] } })),
-                        h('span', { className: 'num', 'aria-label': m.formatar(valor) + ' · ' + meta }, m.formatar(valor)));
-                })))));
+                        h('span', { className: 'num', 'aria-label': m.formatar(valor) + ' · ' + meta }, m.formatar(valor))));
+                })))))));
 }
 
 function DetalheIndicadoresFrota({linha,motorista,revisao,onVoltar}) {
     const h = React.createElement;
     const [busca,setBusca] = React.useState(''), [produto,setProduto] = React.useState('');
     const [dataDe,setDataDe] = React.useState(''), [dataAte,setDataAte] = React.useState('');
+    const [ordemData,setOrdemData] = React.useState('desc');
     const [paginacao,setPaginacao] = React.useState({chave:'',numero:1});
     const [resultado,setResultado] = React.useState(null);
     const consulta = new URLSearchParams({modo:'detalhe-indicadores',competencia:linha.mes,ateCompetencia:linha.mes,
-        placa:linha.placa,motorista,busca:busca.trim(),produto,dataDe,dataAte}).toString();
+        placa:linha.placa,motorista,busca:busca.trim(),produto,dataDe,dataAte,ordemData}).toString();
     const pagina = paginacao.chave===consulta ? paginacao.numero : 1;
     const chave = consulta+'&pagina='+pagina+'|'+revisao;
     React.useEffect(()=>{
@@ -343,7 +361,9 @@ function DetalheIndicadoresFrota({linha,motorista,revisao,onVoltar}) {
             h('div',{className:'ind-kpis'},[['Cargas',dados.totais.quantidade],['Peso transportado',numero(dados.totais.peso)+' t'],['Frete total',moeda(dados.totais.frete)]]
                 .map(([titulo,valor])=>h('div',{className:'card ind-kpi',key:titulo},h('small',null,titulo),h('div',{className:'ind-valor num'},valor)))),
             h('div',{className:'card ind-tabela'},h('table',null,
-                h('thead',null,h('tr',null,['Data','Placa','Motorista','Origem','Destino','Produto','NF','Peso (t)','Frete/t','Frete'].map(t=>h('th',{key:t},t)))),
+                h('thead',null,h('tr',null,['Data','Placa','Motorista','Origem','Destino','Produto','NF','Peso (t)','Frete/t','Frete'].map(t=>t==='Data'
+                    ? cabecalhoOrdenacaoData(t, ordemData, () => setOrdemData(v => v === 'asc' ? 'desc' : 'asc'))
+                    : h('th',{key:t,scope:'col'},t)))),
                 h('tbody',null,dados.cargas.map(c=>h('tr',{key:c.id},
                     [c.data.slice(8,10)+'/'+c.data.slice(5,7)+'/'+c.data.slice(0,4),c.placa,c.motorista,c.origem||'—',c.destino||'—',c.produto||'—',c.nota||'—',
                         numero(c.peso),c.peso>0?moeda(c.freteTotal/c.peso):'—',moeda(c.freteTotal)]
