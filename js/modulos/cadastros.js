@@ -816,42 +816,103 @@ function AdmCadastros({ st, setSt, toast, user }) {
 
 function CadastroDespesas({ toast }) {
     const h = React.createElement;
-    const vazio = { codigo: '', descricao: '', despesa: '' };
+    const rota = '/admin/despesas/contas';
     const [contas, setContas] = useState([]);
-    const [form, setForm] = useState(vazio);
+    const [podeEditar, setPodeEditar] = useState(false);
+    const [form, setForm] = useState(null);
+    const [confirmacao, setConfirmacao] = useState(null);
     const [ocupado, setOcupado] = useState(true);
     const [erro, setErro] = useState('');
-    const atualizar = async () => setContas((await ApiService._req('GET', '/admin/despesas/contas')).contas);
+    const [busca, setBusca] = useState('');
+    const [situacao, setSituacao] = useState('');
+    const [ordenacao, setOrdenacao] = useState('codigo');
+    const normalizar = valor => valor.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    const termo = normalizar(busca);
+    const visiveis = contas.filter(c => (!situacao || c.situacao === situacao) &&
+        [c.codigo, c.descricao, c.despesa].some(campo => normalizar(campo).includes(termo)));
+    if (ordenacao === 'descricao') visiveis.sort((a, b) => a.descricao.localeCompare(b.descricao, 'pt-BR'));
+    async function atualizar() {
+        const dados = await ApiService._req('GET', rota);
+        setContas(dados.contas);
+        setPodeEditar(dados.podeEditar === true);
+    }
     useEffect(() => { atualizar().catch(e => setErro(e.message)).finally(() => setOcupado(false)); }, []);
-    async function salvar(e) {
-        e.preventDefault();
+    function abrir(novoForm, novaConfirmacao = null) {
+        setErro('');
+        setForm(novoForm);
+        setConfirmacao(novaConfirmacao);
+    }
+    async function gravar(dados, mensagem) {
         setOcupado(true);
         setErro('');
         try {
-            await ApiService._req('POST', '/admin/despesas/contas', form);
+            await ApiService._req('POST', rota, dados);
+            abrir(null);
             await atualizar();
-            setForm(vazio);
-            toast('Conta contábil salva.');
+            toast(mensagem);
         } catch (e) { setErro(e.message); }
         finally { setOcupado(false); }
     }
-    return h('section', { className: 'card' },
-        h('h3', null, 'Despesas por conta contábil'),
-        erro && h('div', { className: 'erro-box', role: 'alert' }, erro),
-        h('form', { onSubmit: salvar },
-            h('div', { className: 'grid3' }, [
-                ['codigo', 'Conta contábil', 18], ['descricao', 'Descrição da conta', 250], ['despesa', 'Despesa', 120]
-            ].map(([campo, label, maxLength]) => h('label', { key: campo }, label,
-                h('input', { value: form[campo], required: true, maxLength,
-                    inputMode: campo === 'codigo' ? 'numeric' : undefined,
-                    list: campo === 'despesa' ? 'categorias-despesas' : undefined,
-                    onChange: e => setForm({ ...form, [campo]: e.target.value }) })))),
-            h('datalist', { id: 'categorias-despesas' }, [...new Set(contas.map(c => c.despesa))].sort()
-                .map(despesa => h('option', { key: despesa, value: despesa }))),
-            h('button', { className: 'btn btn-p', disabled: ocupado }, 'Salvar conta')),
-        h('div', { style: { overflowX: 'auto' } }, h('table', null,
-            h('thead', null, h('tr', null, ['Conta', 'Descrição', 'Despesa', 'Ação'].map(label => h('th', { key: label, scope: 'col' }, label)))),
-            h('tbody', null, contas.map(c => h('tr', { key: c.codigo },
-                h('td', null, c.codigo), h('td', null, c.descricao), h('td', null, c.despesa),
-                h('td', null, h('button', { type: 'button', className: 'btn btn-s', disabled: ocupado, onClick: () => setForm(c) }, 'Editar'))))))));
+    const botao = (label, onClick, principal = false) => h('button', {
+        type: 'button', className: principal ? 'btn btn-p' : 'btn btn-s btn-sm', disabled: ocupado, onClick
+    }, label);
+    const exibirErro = erro && h('div', { className: 'erro-box', role: 'alert' }, erro);
+    const titulo = form?.acao === 'nova' ? 'Nova conta contábil' : 'Editar conta ' + form?.codigo;
+    return h('section', { 'aria-label': 'Despesas por conta contábil' },
+        podeEditar && h('div', { style: { marginBottom: 16 } },
+            botao('+ Nova conta', () => abrir({ acao: 'nova', codigo: '', descricao: '', despesa: '' }), true)),
+        h('div', { className: 'row', style: { gap: 12, marginBottom: 16, flexWrap: 'wrap' } },
+            h('label', { className: 'grow' }, 'Buscar conta', h('input', {
+                value: busca, placeholder: 'Código, descrição ou despesa', onChange: e => setBusca(e.target.value)
+            })),
+            h('label', { className: 'grow' }, 'Status', h('select', { value: situacao, onChange: e => setSituacao(e.target.value) },
+                h('option', { value: '' }, 'Todas as contas'), h('option', { value: 'ATIVA' }, 'Ativas'),
+                h('option', { value: 'INATIVA' }, 'Inativas'))),
+            h('label', { className: 'grow' }, 'Ordenar', h('select', { value: ordenacao, onChange: e => setOrdenacao(e.target.value) },
+                h('option', { value: 'codigo' }, 'Conta crescente'), h('option', { value: 'descricao' }, 'Descrição A–Z')))),
+        !form && !confirmacao && exibirErro,
+        h('div', { className: 'card', style: { overflowX: 'auto' } },
+            ocupado && !contas.length && h('p', { role: 'status' }, 'Carregando contas…'),
+            !ocupado && visiveis.length === 0 && h('p', null, 'Nenhuma conta encontrada.'),
+            visiveis.length > 0 && h('table', null,
+                h('thead', null, h('tr', null, ['Conta', 'Descrição', 'Despesa', 'Status', ...(podeEditar ? ['Ações'] : [])]
+                    .map(label => h('th', { key: label, scope: 'col' }, label)))),
+                h('tbody', null, visiveis.map(c => h('tr', { key: c.codigo },
+                    h('td', null, c.codigo), h('td', null, c.descricao), h('td', null, c.despesa),
+                    h('td', null, c.situacao === 'ATIVA' ? 'Ativa' : 'Inativa'),
+                    podeEditar && h('td', null, h('div', { className: 'row', style: { gap: 6, flexWrap: 'wrap' } },
+                        botao('Editar', () => abrir({ ...c, acao: 'editar' })),
+                        botao(c.situacao === 'ATIVA' ? 'Inativar' : 'Reativar', () => abrir(null, {
+                            ...c, acao: c.situacao === 'ATIVA' ? 'inativar' : 'ativar'
+                        })),
+                        botao('Excluir', () => abrir(null, { ...c, acao: 'excluir' }))))))))),
+        form && h(Modal, { titulo, onClose: () => { if (!ocupado) abrir(null); } },
+            h('form', { onSubmit: e => { e.preventDefault(); if (!ocupado) void gravar(form, 'Conta contábil salva.'); } },
+                exibirErro,
+                h('div', { style: { display: 'grid', gap: 12 } }, [
+                    ['codigo', 'Conta contábil', 18], ['descricao', 'Descrição da conta', 250], ['despesa', 'Despesa', 120]
+                ].map(([campo, label, maxLength]) => h('label', { key: campo }, label,
+                    h('input', { value: form[campo], required: true, maxLength,
+                        disabled: ocupado || (campo === 'codigo' && form.acao === 'editar'),
+                        inputMode: campo === 'codigo' ? 'numeric' : undefined,
+                        list: campo === 'despesa' ? 'categorias-despesas' : undefined,
+                        onChange: e => setForm({ ...form, [campo]: e.target.value }) })))),
+                h('datalist', { id: 'categorias-despesas' }, [...new Set(contas.map(c => c.despesa))].sort()
+                    .map(despesa => h('option', { key: despesa, value: despesa }))),
+                h('div', { className: 'row', style: { gap: 8, marginTop: 14 } },
+                    h('button', { className: 'btn btn-p', disabled: ocupado }, 'Salvar conta'),
+                    botao('Cancelar', () => abrir(null))))),
+        confirmacao && h(Modal, {
+            titulo: ({ excluir: 'Excluir', ativar: 'Reativar', inativar: 'Inativar' })[confirmacao.acao] + ' conta ' + confirmacao.codigo,
+            onClose: () => { if (!ocupado) abrir(null); }
+        },
+            exibirErro,
+            h('p', null, ({
+                excluir: 'Os lançamentos serão preservados e aparecerão como NÃO CADASTRADO.',
+                inativar: 'Os lançamentos desta conta sairão do indicador de despesas.',
+                ativar: 'Os lançamentos desta conta voltarão ao indicador de despesas.'
+            })[confirmacao.acao]),
+            h('div', { className: 'row', style: { gap: 8, marginTop: 14 } },
+                botao('Confirmar', () => gravar({ codigo: confirmacao.codigo, acao: confirmacao.acao }, 'Status da conta atualizado.'), true),
+                botao('Cancelar', () => abrir(null)))));
 }
