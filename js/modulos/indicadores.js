@@ -45,7 +45,7 @@ function IndicadoresFrotaPesada() {
     const periodoValido = inicio && fim && inicio <= fim && indice(fim) - indice(inicio) < 12;
 
     React.useEffect(() => {
-        if (!periodoValido) return;
+        if (!periodoValido || paginaIndicador !== 'faturamento') return;
         let ativo = true;
         const params = new URLSearchParams({ modo: 'indicadores', competencia: inicio, ateCompetencia: fim });
         ApiService._req('GET', '/cargas/me?' + params).then(dados => {
@@ -54,7 +54,7 @@ function IndicadoresFrotaPesada() {
             if (ativo) setResultado({ chave, erro: erro.message });
         });
         return () => { ativo = false; };
-    }, [chave, periodoValido]);
+    }, [chave, periodoValido, paginaIndicador]);
 
     const atual = resultado?.chave === chave ? resultado : null;
     const base = atual?.linhas || [];
@@ -155,10 +155,11 @@ function IndicadoresFrotaPesada() {
             onClick:()=>{setPaginaIndicador(id);setDetalhe(null);}},nome)));
     if (detalhe) return h('section',{className:'ind-conteudo'},estilo,navegacao,
         h(DetalheIndicadoresFrota,{linha:detalhe,motorista,revisao,onVoltar:()=>setDetalhe(null)}));
+    if (paginaIndicador === 'despesas') {
+        return h('section', {className:'ind-conteudo'}, estilo, navegacao, h(IndicadorDespesas));
+    }
     if (paginaIndicador !== 'faturamento') {
         const planos = {
-            despesas:{titulo:'Despesas da frota pesada',texto:'Estrutura prevista conforme o dashboard de despesas. Os valores serão exibidos após a disponibilização da base de despesas.',
-                itens:[['Custos por veículo','Total e média por placa, competência e ano de fabricação.'],['Categorias de despesa','Combustível, salários e encargos, depreciação, manutenção, pneus, pedágio, seguro, sistema, multas, impostos e indenizações.'],['Evolução mensal','Despesa total, custo médio por placa/mês e participação de cada categoria.']]},
             km:{titulo:'Quilometragem e consumo',texto:'Aguardando a base de quilometragem e abastecimentos para calcular os indicadores.',
                 itens:[['Quilometragem','Km rodados por placa e mês.'],['Consumo','Litros abastecidos, km/L e evolução do consumo.'],['Custo por km','Despesas e combustível divididos pelos km do mesmo período.']]},
             resultado:{titulo:'Resultado da frota pesada',texto:'Estrutura prevista conforme o dashboard de resultado final. O resultado depende da conciliação de receitas e despesas na mesma competência.',
@@ -297,4 +298,62 @@ function DetalheIndicadoresFrota({linha,motorista,revisao,onVoltar}) {
                     h('button',{type:'button',className:'btn btn-s btn-sm',disabled:pagina===1,onClick:()=>mudarPagina(pagina-1)},'Anterior'),
                     h('span',null,'Página '+pagina+' de '+Math.max(1,Math.ceil(dados.totais.quantidade/dados.tamanho))),
                     h('button',{type:'button',className:'btn btn-s btn-sm',disabled:pagina*dados.tamanho>=dados.totais.quantidade,onClick:()=>mudarPagina(pagina+1)},'Próxima')))));
+}
+
+function IndicadorDespesas() {
+    const h = React.createElement;
+    const hoje = HOJE.slice(0, 7);
+    const [inicio, setInicio] = React.useState(hoje);
+    const [fim, setFim] = React.useState(hoje);
+    const [revisao, setRevisao] = React.useState(0);
+    const [resultado, setResultado] = React.useState(null);
+    const formato = new Intl.NumberFormat('pt-BR', { style:'currency', currency:'BRL' });
+    const indice = mes => Number(mes.slice(0, 4)) * 12 + Number(mes.slice(5));
+    const valido = inicio && fim && inicio <= fim && indice(fim) - indice(inicio) < 12;
+    const chave = [inicio, fim, revisao].join('/');
+    React.useEffect(() => {
+        if (!valido) return;
+        let ativo = true;
+        const params = new URLSearchParams({ competencia: inicio, ateCompetencia: fim });
+        ApiService._req('GET', '/admin/despesas/indicador?' + params).then(({ grupos }) => {
+            if (ativo) setResultado({ chave, grupos });
+        }).catch(e => {
+            if (ativo) setResultado({ chave, erro: e.message });
+        });
+        return () => { ativo = false; };
+    }, [chave, valido, inicio, fim]);
+
+    const atual = resultado?.chave === chave ? resultado : null;
+    const grupos = atual?.grupos || [];
+    const pendentes = grupos.filter(g => g.conta !== null);
+    const categorias = grupos.filter(g => g.conta === null);
+    if (pendentes.length) {
+        categorias.push({ despesa: 'NÃO CADASTRADO', valor: pendentes.reduce((total, g) => total + g.valor, 0),
+            quantidade: pendentes.reduce((total, g) => total + g.quantidade, 0) });
+    }
+    function tabela(titulos, linhas) {
+        return h('div', { style: { overflowX: 'auto' } }, h('table', null,
+            h('thead', null, h('tr', null, titulos.map(titulo => h('th', { key: titulo, scope: 'col' }, titulo)))),
+            h('tbody', null, linhas.map(([chaveLinha, ...campos]) => h('tr', { key: chaveLinha },
+                campos.map((campo, i) => h('td', { key: i }, campo)))))));
+    }
+    return h(React.Fragment, null,
+        h('div', { className: 'card' },
+            h('h2', null, 'Despesas importadas'),
+            h('div', { className: 'row', style: { gap: 12, flexWrap: 'wrap', alignItems: 'end' } },
+                h('label', null, 'Mês inicial', h('input', { type:'month', value:inicio, onChange:e => setInicio(e.target.value) })),
+                h('label', null, 'Mês final', h('input', { type:'month', value:fim, onChange:e => setFim(e.target.value) })),
+                h('button', { type:'button', className:'btn btn-s', disabled:!valido, onClick:() => setRevisao(r => r + 1) }, 'Atualizar')),
+            !valido && h('p', { role:'alert' }, 'Selecione um período de até 12 meses.'),
+            valido && !atual && h('p', { role:'status' }, 'Carregando despesas…'),
+            atual?.erro && h('p', { role:'alert', className:'erro-box' }, atual.erro),
+            atual?.grupos && (grupos.length
+                ? h('p', null, 'Total importado no período · ' + formato.format(grupos.reduce((total, grupo) => total + grupo.valor, 0)))
+                : h('p', null, 'Nenhuma despesa importada no período.'))),
+        categorias.length > 0 && h('div', { className:'card' }, h('h3', null, 'Por categoria'),
+            tabela(['Despesa', 'Lançamentos', 'Valor'], categorias.map(g => [g.despesa,g.despesa,g.quantidade,formato.format(g.valor)]))),
+        pendentes.length > 0 && h('div', { className:'card' }, h('h3', null, 'Contas sem classificação'),
+            h('p', null, 'Vincule as contas em Cadastros → Despesas e clique em Atualizar.'),
+            tabela(['Conta', 'Descrição', 'Motivo', 'Lançamentos', 'Valor'],
+                pendentes.map(g => [g.conta,g.conta,g.descricao,'NÃO CADASTRADO',g.quantidade,formato.format(g.valor)]))));
 }
