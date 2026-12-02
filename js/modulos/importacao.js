@@ -239,7 +239,6 @@ const COLUNAS_DESPESAS = {
     'CONTA CONTABIL': 'conta', 'DESCRICAO CONTA CONTABIL': 'descricaoConta',
     ORIGEM: 'origem', LOTE: 'lote', 'N° DOCUMENTO': 'documento', 'QT DOC': 'quantidade', VALOR: 'valor'
 };
-const ROTULO_CONTA_NOVA = 'NÃO CADASTRADO';
 
 function lerPlanilhaDespesas(workbook) {
     const aba = workbook.SheetNames.find(nome => nome.trim().toUpperCase() === 'CUSTOS');
@@ -273,51 +272,44 @@ function lerPlanilhaDespesas(workbook) {
     return lancamentos;
 }
 
-function AdmImportarDespesas({ toast }) {
+function AdmImportarDespesas() {
     const h = React.createElement;
     const [previa, setPrevia] = useState(null);
+    const [meses, setMeses] = useState([]);
     const [ocupado, setOcupado] = useState(false);
-    const [erroDespesa, setErroDespesa] = useState('');
+    const [erro, setErro] = useState('');
+    const [retorno, setRetorno] = useState('');
     const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const selecionadas = new Set(meses);
+    const linhas = previa?.linhas.filter(linha => selecionadas.has(linha.data.slice(0, 7))) || [];
+    const total = linhas.reduce((soma, linha) => soma + linha.valor, 0);
+
     async function carregar(arquivo) {
         if (!arquivo) return;
         setOcupado(true);
         setPrevia(null);
-        setErroDespesa('');
+        setMeses([]);
+        setErro('');
+        setRetorno('');
         try {
-            const [buffer, cadastro] = await Promise.all([
-                arquivo.arrayBuffer(), ApiService._req('GET', '/admin/despesas/contas')
-            ]);
-            const linhas = lerPlanilhaDespesas(XLSX.read(buffer));
-            const contas = new Map(cadastro.contas.map(c => [c.codigo, c.despesa]));
-            const grupos = new Map();
-            let total = 0;
-            let semCadastro = 0;
-            for (const linha of linhas) {
-                const grupo = grupos.get(linha.conta) || {
-                    codigo: linha.conta, descricao: linha.descricaoConta,
-                    despesa: contas.get(linha.conta) || ROTULO_CONTA_NOVA, valor: 0, quantidade: 0
-                };
-                grupo.valor += linha.valor;
-                grupo.quantidade++;
-                total += linha.valor;
-                if (!contas.has(linha.conta)) semCadastro++;
-                grupos.set(linha.conta, grupo);
-            }
-            setPrevia({ arquivo: arquivo.name, linhas, grupos: [...grupos.values()], total, semCadastro });
-        } catch (e) { setErroDespesa(e.message); }
+            const linhasArquivo = lerPlanilhaDespesas(XLSX.read(await arquivo.arrayBuffer()));
+            const competencias = [...new Set(linhasArquivo.map(linha => linha.data.slice(0, 7)))].sort();
+            setPrevia({ arquivo: arquivo.name, linhas: linhasArquivo, competencias });
+        } catch (e) { setErro(e.message); }
         finally { setOcupado(false); }
     }
+
     async function gravar() {
         setOcupado(true);
-        setErroDespesa('');
+        setErro('');
+        setRetorno('');
         try {
-            const r = await ApiService._req('POST', '/admin/despesas/importar', { linhas: previa.linhas });
-            toast(r.novas + ' gravados · ' + r.repetidas + ' já importados.');
-            setPrevia(null);
-        } catch (e) { setErroDespesa(e.message); }
+            const r = await ApiService._req('POST', '/admin/despesas/importar', { linhas });
+            setRetorno(r.novas + ' lançamentos importados. ' + r.repetidas + ' lançamentos idênticos já estavam gravados.');
+        } catch (e) { setErro(e.message); }
         finally { setOcupado(false); }
     }
+
     return h('section', { className: 'card' },
         h('h3', null, 'Importar despesas'),
         h('label', null, 'Relatório de custos (.xlsx ou .xlsm)',
@@ -326,14 +318,20 @@ function AdmImportarDespesas({ toast }) {
                 e.target.value = '';
             } })),
         ocupado && h('p', { role: 'status' }, 'Processando despesas…'),
-        erroDespesa && h('div', { className: 'erro-box', role: 'alert' }, erroDespesa),
+        erro && h('div', { className: 'erro-box', role: 'alert' }, erro),
         previa && h(React.Fragment, null,
-            h('p', null, previa.arquivo + ' · ' + previa.linhas.length + ' lançamentos · ' + moeda.format(previa.total)),
-            previa.semCadastro > 0 && h('p', null, previa.semCadastro + ' lançamentos com conta NÃO CADASTRADA. Cadastre a conta em Cadastros → Despesas para classificá-los.'),
-            h('div', { style: { overflowX: 'auto' } }, h('table', null,
-                h('thead', null, h('tr', null, ['Conta', 'Descrição', 'Despesa', 'Lançamentos', 'Valor'].map(label => h('th', { key: label, scope: 'col' }, label)))),
-                h('tbody', null, previa.grupos.map(g => h('tr', { key: g.codigo },
-                    h('td', null, g.codigo), h('td', null, g.descricao), h('td', null, g.despesa),
-                    h('td', null, g.quantidade), h('td', null, moeda.format(g.valor))))))),
-            h('button', { type: 'button', className: 'btn btn-p', disabled: ocupado, onClick: gravar }, 'Confirmar importação')));
+            h('p', { className: 'muted' }, previa.arquivo),
+            h('fieldset', { style: { marginBlock: 12, padding: 10 } },
+                h('legend', null, 'Meses para importar'),
+                h('div', { className: 'row', style: { gap: 8, flexWrap: 'wrap' } },
+                    previa.competencias.map(mes => h('label', { key: mes, className: 'btn btn-s btn-sm' },
+                        h('input', { type: 'checkbox', checked: selecionadas.has(mes), disabled: ocupado,
+                            onChange: () => setMeses(selecionadas.has(mes) ? meses.filter(m => m !== mes) : [...meses, mes]) }),
+                        mes.slice(5) + '/' + mes.slice(0, 4)))),
+                h('button', { type: 'button', className: 'btn btn-s btn-sm', style: { marginTop: 8 }, disabled: ocupado,
+                    onClick: () => setMeses(meses.length === previa.competencias.length ? [] : previa.competencias) },
+                    meses.length === previa.competencias.length ? 'Limpar seleção' : 'Selecionar todos')),
+            h('p', null, linhas.length + ' lançamentos selecionados · ' + moeda.format(total)),
+            h('button', { type: 'button', className: 'btn btn-p', disabled: ocupado || !linhas.length, onClick: gravar }, 'Confirmar importação')),
+        retorno && h('p', { role: 'status' }, retorno));
 }
