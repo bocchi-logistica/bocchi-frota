@@ -541,29 +541,43 @@ function IndicadorDespesas() {
     });
     const totaisMes = porMes.map(([mes,itens])=>({nome:competenciaDespesa(mes),...comparar(itens,false)}));
     const porCategoria = [...agrupar(linhas,l=>l.despesa)]
-        .map(([nome,itens])=>({nome,...comparar(consolidarPlacaMes(itens,[nome]),false)}))
+        .map(([nome,itens])=>{
+            const despesasPorPlacaMes = consolidarPlacaMes(itens,[nome]);
+            const comMeta = despesasPorPlacaMes.filter(l=>l.meta!==null);
+            return {
+                nome,valor:soma(despesasPorPlacaMes),
+                valorComMeta:soma(comMeta),
+                meta:comMeta.length ? comMeta.reduce((total,l)=>total+l.meta,0) : null,
+                comparacaoParcial:comMeta.length>0 && comMeta.length<despesasPorPlacaMes.length
+            };
+        })
         .sort((a,b)=>b.valor-a.valor);
     const pendentes = [...agrupar(linhas.filter(l=>l.conta!==null),l=>l.conta)].map(([conta,itens])=>[
         conta,conta,itens[0].descricao || '—',moedaDespesa(soma(itens)),
         h('span',{className:'muted'},'NÃO CADASTRADO')
     ]);
-    const situacao = l=>l.meta===null ? null : Math.round(l.valor*100)<=Math.round(l.meta*100);
+    const situacao = l=>l.meta===null ? null : Math.round((l.valorComMeta ?? l.valor)*100)<=Math.round(l.meta*100);
     const cor = l=>situacao(l)===null ? '#65747b' : situacao(l) ? '#218454' : '#bd4237';
     function grafico(titulo,itens,exibirParticipacao = false) {
         const max = Math.max(1,...itens.map(l=>Math.abs(l.valor)));
         return h('details',{className:'card ind-grafico'},
             h('summary',null,titulo),
-            itens.length ? h('div',{className:'ind-grafico-dados'},itens.map(l=>
-                h('div',{key:l.nome,className:'ind-despesa-barra-linha',
-                    title:l.meta===null?'Sem meta aplicável':'Meta '+moedaDespesa(l.meta)},
-                    h('span',null,l.nome),
+            itens.length ? h('div',{className:'ind-grafico-dados'},itens.map(l=>{
+                let legenda = l.meta===null ? 'Sem meta aplicável' :
+                    (situacao(l) ? 'Dentro da meta' : 'Fora da meta') + ' · Meta ' + moedaDespesa(l.meta);
+                if (l.comparacaoParcial) {
+                    legenda += ' · Com meta: ' + moedaDespesa(l.valorComMeta) +
+                        ' · Sem meta: ' + moedaDespesa(l.valor-l.valorComMeta);
+                }
+                return h('div',{key:l.nome,className:'ind-despesa-barra-linha',title:legenda},
+                    h('span',null,l.nome,l.comparacaoParcial && h('small',{className:'muted ind-despesa-meta-parcial'},'Meta parcial')),
                     h('div',{className:'ind-barra','aria-hidden':true},
                         h('span',{style:{width:Math.abs(l.valor)/max*100+'%',background:cor(l)}})),
                     h('span',{className:'ind-despesa-valores'},
                         h('strong',{className:'num'},moedaDespesa(l.valor)),
                         exibirParticipacao && h('span',{className:'ind-despesa-percentual num',
-                            title:'Participação no total dos demais filtros'},participacao(l.valor))))))
-                : h('p',{className:'muted'},'Nenhum lançamento neste recorte.'));
+                            title:'Participação no total dos demais filtros'},participacao(l.valor))));
+            })) : h('p',{className:'muted'},'Nenhum lançamento neste recorte.'));
     }
     function limpar() {
         setInicio(hoje.slice(0,4)+'-01');setFim(hoje);setDespesa([]);setPlaca([]);setAnoFab([]);setMotorista([]);setTipo([]);
@@ -577,6 +591,7 @@ function IndicadorDespesas() {
             .ind-despesas-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
             .ind-despesa-barra-linha{display:grid;grid-template-columns:minmax(74px,1fr) minmax(16px,2fr) max-content;
                 align-items:center;gap:8px;padding:5px 0;font-size:12px}
+            .ind-despesa-meta-parcial{display:block;font-size:11px}
             .ind-despesa-valores{display:flex;justify-content:flex-end;align-items:center;gap:8px;white-space:nowrap}
             .ind-despesa-percentual{min-width:54px;text-align:right;font-size:11px;color:var(--cinza)}
             @media(max-width:850px){.ind-despesas-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
