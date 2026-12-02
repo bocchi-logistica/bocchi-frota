@@ -816,6 +816,17 @@ function AdmCadastros({ st, setSt, toast, user }) {
 
 function CadastroDespesas({ toast }) {
     const h = React.createElement;
+    const [aba, setAba] = useState('contas');
+    return h(React.Fragment, null,
+        h('nav', { className: 'subtabs', style: { marginBottom: 14 }, 'aria-label': 'Cadastros de despesas' },
+            [['contas', 'Contas contábeis'], ['metas', 'Metas']].map(([id, label]) =>
+                h('button', { key: id, type: 'button', className: 'subtab' + (aba === id ? ' on' : ''),
+                    'aria-pressed': aba === id, onClick: () => setAba(id) }, label))),
+        aba === 'contas' ? h(CadastroContasDespesas, { toast }) : h(CadastroMetasDespesas, { toast }));
+}
+
+function CadastroContasDespesas({ toast }) {
+    const h = React.createElement;
     const rota = '/admin/despesas/contas';
     const [contas, setContas] = useState([]);
     const [podeEditar, setPodeEditar] = useState(false);
@@ -915,4 +926,88 @@ function CadastroDespesas({ toast }) {
             h('div', { className: 'row', style: { gap: 8, marginTop: 14 } },
                 botao('Confirmar', () => gravar({ codigo: confirmacao.codigo, acao: confirmacao.acao }, 'Status da conta atualizado.'), true),
                 botao('Cancelar', () => abrir(null)))));
+}
+
+function CadastroMetasDespesas({ toast }) {
+    const h = React.createElement;
+    const rota = '/admin/despesas/metas';
+    const [dados, setDados] = useState(null);
+    const [form, setForm] = useState(null);
+    const [ocupado, setOcupado] = useState(true);
+    const [erro, setErro] = useState('');
+    const reais = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const moeda = valor => reais.format(valor / 100);
+    const mostrar = valor => valor == null ? '' : (valor / 100).toFixed(2).replace('.', ',');
+    const paraCentavos = valor => {
+        const texto = valor.trim().replace(/^(\d{1,3}(?:\.\d{3})+),(\d{1,2})$/, (_, grupo, decimais) =>
+            grupo.replace(/\./g, '') + ',' + decimais);
+        if (!/^\d{1,9}([,.]\d{1,2})?$/.test(texto)) return NaN;
+        return Math.round(Number(texto.replace(',', '.')) * 100);
+    };
+    const atualizar = async () => setDados(await ApiService._req('GET', rota));
+    useEffect(() => { atualizar().catch(e => setErro(e.message)).finally(() => setOcupado(false)); }, []);
+    function abrir(tipo) {
+        setErro('');
+        setForm({
+            tipo, total: mostrar(tipo.totalCentavos),
+            categorias: Object.fromEntries(Object.entries(tipo.categorias).map(([nome, valor]) => [nome, mostrar(valor)]))
+        });
+    }
+    async function salvar(e) {
+        e.preventDefault();
+        if (ocupado) return;
+        setErro('');
+        const totalCentavos = paraCentavos(form.total);
+        const categorias = Object.fromEntries(Object.entries(form.categorias)
+            .filter(([, valor]) => valor.trim() !== '')
+            .map(([nome, valor]) => [nome, paraCentavos(valor)]));
+        if (!(totalCentavos > 0) || Object.values(categorias).some(valor => !Number.isSafeInteger(valor))) {
+            setErro('Informe uma meta total maior que zero e valores válidos para as categorias preenchidas.');
+            return;
+        }
+        setOcupado(true);
+        try {
+            await ApiService._req('POST', rota, { tipoId: form.tipo.id, totalCentavos, categorias });
+            setForm(null);
+            await atualizar();
+            toast('Meta de despesas salva.');
+        } catch (e) { setErro(e.message); }
+        finally { setOcupado(false); }
+    }
+    const aviso = erro && h('p', { className: 'erro-box', role: 'alert' }, erro);
+    const categorias = form ? [...new Set([...dados.categorias, ...Object.keys(form.categorias)])].sort() : [];
+    return h('section', { className: 'card' },
+        h('h3', null, 'Metas mensais por tipo de veículo'),
+        h('p', { className: 'muted' }, 'Valores em reais por veículo, por mês.'),
+        ocupado && !dados && h('p', { role: 'status' }, 'Carregando metas…'),
+        !form && aviso,
+        dados && (dados.tipos.length ? h('div', { style: { overflowX: 'auto' } }, h('table', null,
+            h('thead', null, h('tr', null, ['Tipo de veículo', 'Frota', 'Meta mensal por veículo', 'Metas por categoria',
+                ...(dados.podeEditar ? ['Ações'] : [])].map(rotulo => h('th', { key: rotulo, scope: 'col' }, rotulo)))),
+            h('tbody', null, dados.tipos.map(tipo => h('tr', { key: tipo.id },
+                h('td', null, tipo.nome + (tipo.ativo ? '' : ' (inativo)')),
+                h('td', null, tipo.frota.replace(/_/g, ' ')),
+                h('td', null, tipo.totalCentavos == null ? 'Sem meta' : moeda(tipo.totalCentavos)),
+                h('td', null, Object.entries(tipo.categorias).map(([nome, valor]) =>
+                    h('div', { key: nome }, nome + ' · ' + moeda(valor)))),
+                dados.podeEditar && h('td', null, tipo.ativo && h('button', {
+                    type: 'button', className: 'btn btn-s btn-sm', disabled: ocupado, onClick: () => abrir(tipo)
+                }, tipo.totalCentavos == null ? 'Cadastrar meta' : 'Editar meta'))))))) : h('p', null, 'Nenhum tipo de veículo cadastrado.')),
+        form && h(Modal, { titulo: 'Meta de despesas · ' + form.tipo.nome, onClose: () => {
+            if (!ocupado) { setForm(null); setErro(''); }
+        } },
+            h('form', { onSubmit: salvar },
+                aviso,
+                h('label', null, 'Custo mensal total por veículo (R$)', h('input', {
+                    required: true, inputMode: 'decimal', value: form.total, disabled: ocupado, placeholder: '0,00',
+                    onChange: e => setForm({ ...form, total: e.target.value })
+                })),
+                categorias.length > 0 && h('fieldset', { style: { margin: '14px 0', padding: 12 } },
+                    h('legend', null, 'Metas por categoria (opcional)'),
+                    h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 8 } },
+                        categorias.map(nome => h('label', { key: nome }, nome, h('input', {
+                            inputMode: 'decimal', value: form.categorias[nome] ?? '', disabled: ocupado,
+                            onChange: e => setForm({ ...form, categorias: { ...form.categorias, [nome]: e.target.value } })
+                        }))))),
+                h('button', { className: 'btn btn-p', disabled: ocupado, style: { marginTop: 12 } }, 'Salvar meta'))));
 }
