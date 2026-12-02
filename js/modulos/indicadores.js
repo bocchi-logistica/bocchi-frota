@@ -419,7 +419,8 @@ function DetalheIndicadoresFrota({linha,motorista,revisao,onVoltar}) {
             h('div',null,h('h2',null,'Cargas da placa '+linha.placa),h('p',{className:'muted'},
                 linha.mes.slice(5)+'/'+linha.mes.slice(0,4)+' · '+linha.tipo),h('p',null,nomes))),
         h('div',{className:'card ind-filtros'},
-            campo('Buscar NF, rota, produto ou motorista',h('input',{value:busca,onChange:e=>setBusca(e.target.value),placeholder:'Digite para localizar'})),
+            campo('Buscar cargas',h('input',{type:'search',value:busca,maxLength:120,
+                onChange:e=>setBusca(e.target.value),placeholder:'NF, placa, rota, produto ou motorista'})),
             h(FiltroMultiploIndicadores,{nome:'Produto',selecionados:produto,mudar:setProduto,
                 opcoes:(resultado?.dados?.produtos||[]).map(p=>[p,p])}),
             campo('Data inicial',h('input',{type:'date',value:dataDe,onChange:e=>setDataDe(e.target.value)})),
@@ -673,12 +674,12 @@ function tabelaIndicadorDespesas(titulos, linhas) {
 
 function DetalheIndicadorDespesas({linha,despesa,motorista,onVoltar}) {
     const h = React.createElement;
-    const [item,setItem] = React.useState('');
+    const [busca,setBusca] = React.useState('');
     const [ordemData,setOrdemData] = React.useState('desc');
     const [paginacao,setPaginacao] = React.useState({filtro:'',pagina:1});
     const [resultado,setResultado] = React.useState(null);
     const parametros = new URLSearchParams({modo:'detalhe',competencia:linha.mes,placa:linha.placa,
-        item:item.trim(),ordemData});
+        busca:busca.trim(),ordemData});
     despesa.forEach(nome=>parametros.append('despesa',nome));
     motorista.forEach(id=>parametros.append('motorista',id));
     const filtro = parametros.toString();
@@ -699,7 +700,8 @@ function DetalheIndicadorDespesas({linha,despesa,motorista,onVoltar}) {
             h('button',{type:'button',className:'btn btn-s btn-sm',onClick:onVoltar},'← Voltar às despesas'),
             h('h2',null,'Despesas de '+nomePlacaDespesa(linha.placa)+' · '+competenciaDespesa(linha.mes))),
         h('div',{className:'card ind-filtros'},
-            h('label',null,'Buscar item',h('input',{value:item,maxLength:120,onChange:e=>setItem(e.target.value),placeholder:'Código ou descrição do item'}))),
+            h('label',null,'Buscar despesas',h('input',{type:'search',value:busca,maxLength:120,
+                onChange:e=>setBusca(e.target.value),placeholder:'Documento, despesa, conta, item, placa, fornecedor ou motorista'}))),
         !atual && h('p',{role:'status'},'Carregando lançamentos…'),
         atual?.erro && h('p',{role:'alert',className:'erro-box'},atual.erro),
         dados && h('div',{className:'card'},
