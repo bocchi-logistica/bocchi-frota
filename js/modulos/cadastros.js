@@ -941,6 +941,7 @@ function CadastroMetasDespesas({ toast }) {
     const [ocupado, setOcupado] = useState(true);
     const [erro, setErro] = useState('');
     const reais = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+    const kmLitro = new Intl.NumberFormat('pt-BR',{maximumFractionDigits:3});
     const moeda = valor => reais.format(valor / 100);
     const mostrar = valor => valor == null ? '' : (valor / 100).toFixed(2).replace('.', ',');
     const paraCentavos = valor => {
@@ -958,30 +959,56 @@ function CadastroMetasDespesas({ toast }) {
             categorias: Object.fromEntries(Object.entries(tipo.categorias).map(([nome, valor]) => [nome, mostrar(valor)]))
         });
     }
+    function abrirKm(tipo) {
+        setErro('');
+        setForm({
+            tipo, modo:'km', custo:mostrar(tipo.metaCustoCentavos),
+            consumo:tipo.metaConsumoMilesimos==null ? '' : String(tipo.metaConsumoMilesimos/1000).replace('.',',')
+        });
+    }
     async function salvar(e) {
         e.preventDefault();
         if (ocupado) return;
         setErro('');
-        const totalCentavos = paraCentavos(form.total);
-        const categorias = Object.fromEntries(Object.entries(form.categorias)
-            .filter(([, valor]) => valor.trim() !== '')
-            .map(([nome, valor]) => [nome, paraCentavos(valor)]));
-        if (!(totalCentavos > 0) || Object.values(categorias).some(valor => !Number.isSafeInteger(valor))) {
-            setErro('Informe uma meta total maior que zero e valores válidos para as categorias preenchidas.');
-            return;
+        const corpo = {tipoId:form.tipo.id};
+        let sucesso = 'Meta de despesas salva.';
+        if (form.modo==='km') {
+            const custo = form.custo.trim();
+            const consumo = form.consumo.trim();
+            const metaCustoCentavos = custo ? paraCentavos(custo) : null;
+            const metaConsumoMilesimos = !consumo ? null : /^\d{1,3}([,.]\d{1,3})?$/.test(consumo) ?
+                Math.round(Number(consumo.replace(',','.'))*1000) : NaN;
+            const valida = (valor,maximo)=>valor===null || (Number.isSafeInteger(valor) && valor>0 && valor<=maximo);
+            if (!valida(metaCustoCentavos,999999999) || !valida(metaConsumoMilesimos,999999)) {
+                setErro('Informe metas maiores que zero. Use até duas casas para o custo e até três para o consumo.');
+                return;
+            }
+            Object.assign(corpo,{acao:'metasKm',metaCustoCentavos,metaConsumoMilesimos});
+            sucesso = 'Metas de KM e consumo salvas.';
+        } else {
+            const totalCentavos = paraCentavos(form.total);
+            const categorias = Object.fromEntries(Object.entries(form.categorias)
+                .filter(([, valor]) => valor.trim() !== '')
+                .map(([nome, valor]) => [nome, paraCentavos(valor)]));
+            if (!(totalCentavos > 0) || Object.values(categorias).some(valor => !Number.isSafeInteger(valor))) {
+                setErro('Informe uma meta total maior que zero e valores válidos para as categorias preenchidas.');
+                return;
+            }
+            Object.assign(corpo,{totalCentavos,categorias});
         }
         setOcupado(true);
         try {
-            await ApiService._req('POST', rota, { tipoId: form.tipo.id, totalCentavos, categorias });
+            await ApiService._req('POST', rota, corpo);
             setForm(null);
             await atualizar();
-            toast('Meta de despesas salva.');
+            toast(sucesso);
         } catch (e) { setErro(e.message); }
         finally { setOcupado(false); }
     }
     const aviso = erro && h('p', { className: 'erro-box', role: 'alert' }, erro);
-    const categorias = form ? [...new Set([...dados.categorias, ...Object.keys(form.categorias)])].sort() : [];
-    return h('section', { className: 'card' },
+    const categorias = form?.categorias ? [...new Set([...dados.categorias, ...Object.keys(form.categorias)])].sort() : [];
+    return h('div',{style:{display:'grid',gap:14}},
+        h('section', { className: 'card' },
         h('h3', null, 'Metas mensais por tipo de veículo'),
         h('p', { className: 'muted' }, 'Valores em reais por veículo, por mês.'),
         ocupado && !dados && h('p', { role: 'status' }, 'Carregando metas…'),
@@ -997,8 +1024,22 @@ function CadastroMetasDespesas({ toast }) {
                     h('div', { key: nome }, nome + ' · ' + moeda(valor)))),
                 dados.podeEditar && h('td', null, tipo.ativo && h('button', {
                     type: 'button', className: 'btn btn-s btn-sm', disabled: ocupado, onClick: () => abrir(tipo)
-                }, tipo.totalCentavos == null ? 'Cadastrar meta' : 'Editar meta'))))))) : h('p', null, 'Nenhum tipo de veículo cadastrado.')),
-        form && h(Modal, { titulo: 'Meta de despesas · ' + form.tipo.nome, onClose: () => {
+                }, tipo.totalCentavos == null ? 'Cadastrar meta' : 'Editar meta'))))))) : h('p', null, 'Nenhum tipo de veículo cadastrado.'))),
+        dados && h('section',{className:'card','aria-label':'Metas de KM e consumo por tipo de veículo'},
+            h('h3',null,'Metas de KM e consumo por tipo de veículo'),
+            h('p',{className:'muted'},'Cadastre o consumo mínimo, o custo máximo por KM ou ambos.'),
+            dados.tipos.length>0 && h('div',{style:{overflowX:'auto'}},h('table',null,
+                h('thead',null,h('tr',null,['Tipo de veículo','Frota','Consumo mínimo','Custo máximo por KM',
+                    ...(dados.podeEditar?['Ações']:[])].map(rotulo=>h('th',{key:rotulo,scope:'col'},rotulo)))),
+                h('tbody',null,dados.tipos.map(tipo=>h('tr',{key:tipo.id},
+                    h('td',null,tipo.nome+(tipo.ativo?'':' (inativo)')),
+                    h('td',null,tipo.frota.replace(/_/g,' ')),
+                    h('td',null,tipo.metaConsumoMilesimos==null?'Sem meta':kmLitro.format(tipo.metaConsumoMilesimos/1000)+' km/L'),
+                    h('td',null,tipo.metaCustoCentavos==null?'Sem meta':moeda(tipo.metaCustoCentavos)+'/km'),
+                    dados.podeEditar && h('td',null,tipo.ativo && h('button',{type:'button',className:'btn btn-s btn-sm',
+                        disabled:ocupado,onClick:()=>abrirKm(tipo)},
+                        tipo.metaCustoCentavos==null && tipo.metaConsumoMilesimos==null?'Cadastrar metas':'Editar metas')))))))),
+        form && form.modo!=='km' && h(Modal, { titulo: 'Meta de despesas · ' + form.tipo.nome, onClose: () => {
             if (!ocupado) { setForm(null); setErro(''); }
         } },
             h('form', { onSubmit: salvar },
@@ -1014,5 +1055,17 @@ function CadastroMetasDespesas({ toast }) {
                             inputMode: 'decimal', value: form.categorias[nome] ?? '', disabled: ocupado,
                             onChange: e => setForm({ ...form, categorias: { ...form.categorias, [nome]: e.target.value } })
                         }))))),
-                h('button', { className: 'btn btn-p', disabled: ocupado, style: { marginTop: 12 } }, 'Salvar meta'))));
+                h('button', { className: 'btn btn-p', disabled: ocupado, style: { marginTop: 12 } }, 'Salvar meta'))),
+        form?.modo==='km' && h(Modal,{titulo:'Metas de KM e consumo · '+form.tipo.nome,onClose:()=>{
+            if (!ocupado) { setForm(null); setErro(''); }
+        }},
+            h('form',{onSubmit:salvar},
+                aviso,
+                h('div',{style:{display:'grid',gap:12}},
+                    h('label',null,'Consumo mínimo (km/L)',h('input',{inputMode:'decimal',value:form.consumo,
+                        disabled:ocupado,placeholder:'Ex.: 1,950',onChange:e=>setForm({...form,consumo:e.target.value})})),
+                    h('label',null,'Custo máximo (R$/km)',h('input',{inputMode:'decimal',value:form.custo,
+                        disabled:ocupado,placeholder:'Ex.: 7,20',onChange:e=>setForm({...form,custo:e.target.value})}))),
+                h('p',{className:'muted',style:{marginTop:10}},'Deixe em branco para manter o indicador sem meta.'),
+                h('button',{className:'btn btn-p',disabled:ocupado,style:{marginTop:12}},'Salvar metas'))));
 }

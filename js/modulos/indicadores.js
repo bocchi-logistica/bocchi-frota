@@ -207,9 +207,7 @@ function IndicadoresFrotaPesada() {
     const mesValido = mes=>/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(mes) && mes<'9999-12';
     const periodoValido = mesValido(inicio) && mesValido(fim) && inicio<=fim && indice(fim)-indice(inicio)<12;
     const chave = [inicio,fim,revisao].join('/');
-    const filtrarMetasKm = paginaIndicador==='km' && filtros.situacaoMetas.length>0;
-    const fontes = paginaIndicador==='resultado' ? ['faturamento','despesas'] :
-        filtrarMetasKm ? ['km','faturamento','despesas'] : [paginaIndicador];
+    const fontes = paginaIndicador==='resultado' ? ['faturamento','despesas'] : [paginaIndicador];
     const atual = fonte => leituras[fonte]?.chave===chave ? leituras[fonte] : null;
 
     function atualizar() {
@@ -235,7 +233,7 @@ function IndicadoresFrotaPesada() {
                 .catch(erro=>guardar(fonte,{erro:erro.message}));
         }
         return ()=>{ativo=false;};
-    },[chave,paginaIndicador,periodoValido,filtrarMetasKm]);
+    },[chave,paginaIndicador,periodoValido]);
 
     const mudar = (campo,valores) => setFiltros(f=>({...f,[campo]:valores}));
     const filtroPlaca = {placas:filtros.placa,alternar:p=>setFiltros(f=>({...f,
@@ -391,22 +389,7 @@ function IndicadoresFrotaPesada() {
             receita:atual('faturamento'),despesas:atual('despesas'),revisao}));
     }
     if (paginaIndicador === 'km') {
-        let km = atual('km');
-        let situacoesMetas = null;
-        if (filtrarMetasKm) {
-            const faturamento = atual('faturamento');
-            const despesas = atual('despesas');
-            const erro = km?.erro || faturamento?.erro || despesas?.erro;
-            if (erro) km = {erro};
-            else if (!faturamento?.dados || !despesas?.dados) km = null;
-            else {
-                const metas = new Map((despesas.dados.metas || []).map(m=>[m.tipoId,m]));
-                situacoesMetas = new Map(cruzarResultadoFrota(faturamento.dados.linhas,despesas.dados.linhas)
-                    .map(l=>[l.id,situacaoMetasFinanceiras(faturamentoDosMotoristas(l.receita,motorista),l.despesas,metas,motorista)]));
-            }
-        }
-        return h('section',{className:'ind-conteudo'},estilo,navegacao,
-            h(IndicadorKmConsumo,{...entradaPainel,atual:km,situacoesMetas}));
+        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorKmConsumo,{...entradaPainel,atual:atual('km')}));
     }
 
     function grafico(titulo, itens, campo, formato, porPlaca = false) {

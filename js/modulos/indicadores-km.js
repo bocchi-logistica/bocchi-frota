@@ -5,17 +5,37 @@ const litrosIndicadorKm = valor => valor == null ? '—' : numeroIndicadorKm(val
 const distanciaIndicadorKm = valor => valor == null ? '—' : numeroIndicadorKm(valor)+' km';
 const razaoIndicadorKm = (valor,divisor,formato,sufixo) => divisor>0 ? formato(valor/divisor)+sufixo : '—';
 
+const COR_METAS_KM = {dentro:'#218454',fora:'#bd4237'};
+
+function metaPonderadaKm(linhas, meta, peso, divisor) {
+    if (!linhas.length || linhas.some(l=>l[meta]==null)) return null;
+    const totalPeso = linhas.reduce((total,l)=>total+l[peso],0);
+    return totalPeso>0 ? linhas.reduce((total,l)=>total+l[meta]*l[peso],0)/totalPeso/divisor : null;
+}
+
+function situacaoMetaKm(valor, meta, escala, limiteMaximo = false) {
+    if (valor==null || meta==null) return 'sem';
+    const desvio = Math.round(valor*escala)-Math.round(meta*escala);
+    return (limiteMaximo ? desvio<=0 : desvio>=0) ? 'dentro' : 'fora';
+}
+
 function resumirIndicadoresKm(linhas) {
     const soma = (itens,campo) => itens.reduce((total,l)=>total+(l[campo] ?? 0),0);
     const comKm = linhas.filter(l=>l.km!=null);
+    const comCusto = comKm.filter(l=>l.temDespesas!==false);
     const comConsumo = linhas.filter(l=>l.litros!=null);
     const comAmbos = comKm.filter(l=>l.litros>0);
     const km = comKm.length ? soma(comKm,'km') : null;
+    const kmComCusto = soma(comCusto,'km');
     const litrosComparaveis = soma(comAmbos,'litros');
+    const custoKm = kmComCusto>0 ? soma(comCusto,'despesa')/kmComCusto : null;
+    const consumo = litrosComparaveis>0 ? soma(comAmbos,'km')/litrosComparaveis : null;
+    const metaCustoKm = metaPonderadaKm(comCusto,'metaCustoCentavos','km',100);
+    const metaConsumo = metaPonderadaKm(comAmbos,'metaConsumoMilesimos','litros',1000);
     return {
-        km,
-        custoKm:km>0 ? soma(comKm,'despesa')/km : null,
-        consumo:litrosComparaveis>0 ? soma(comAmbos,'km')/litrosComparaveis : null,
+        km,custoKm,consumo,metaCustoKm,metaConsumo,
+        situacaoCusto:situacaoMetaKm(custoKm,metaCustoKm,100,true),
+        situacaoConsumo:situacaoMetaKm(consumo,metaConsumo,1000),
         diesel:soma(linhas,'diesel'), biodiesel:soma(linhas,'biodiesel'),
         abastecido:soma(linhas,'abastecido'),
         consumido:comConsumo.length ? soma(comConsumo,'litros') : null,
@@ -43,6 +63,7 @@ function PainelGraficosKm({ linhas,filtroPlaca }) {
     const formatoConsumo = v=>numeroIndicadorKm(v)+' km/L';
     const vazio = h('p',{className:'muted'},'Sem dados para calcular neste recorte.');
     function barras(titulo,campo,formato,cor,porPlaca) {
+        const custo = campo==='custoKm';
         const selecionados = porPlaca ? classificar(campo) : meses.filter(l=>l[campo]!=null);
         const min = Math.min(0,...selecionados.map(l=>l[campo]));
         const max = Math.max(0,...selecionados.map(l=>l[campo]));
@@ -54,20 +75,30 @@ function PainelGraficosKm({ linhas,filtroPlaca }) {
                     const valor = l[campo];
                     const nome = porPlaca ? l.id : competenciaDespesa(l.id);
                     const medida = formato(valor);
+                    const meta = custo ? l.metaCustoKm : l.metaConsumo;
+                    const situacao = custo ? l.situacaoCusto : l.situacaoConsumo;
+                    const corBarra = COR_METAS_KM[situacao] || cor;
+                    const descricao = meta==null ? medida : medida+' · Meta '+formato(meta)+' · '+
+                        (situacao==='dentro'?'Dentro da meta':'Fora da meta');
                     const acao = porPlaca ? acaoFiltroPlaca(filtroPlaca,l.id) : {};
-                    return h(porPlaca?'button':'div',{key:l.id,className:'ind-km-coluna',title:nome+' · '+medida,
-                        ...acao,...(porPlaca?{'aria-description':medida}:{})},
+                    return h(porPlaca?'button':'div',{key:l.id,className:'ind-km-coluna',title:nome+' · '+descricao,
+                        ...acao,...(porPlaca?{'aria-description':descricao}:{})},
                         h('strong',{className:'ind-km-medida num'},medida),
                         h('span',{className:'ind-km-pista','aria-hidden':true},
                             h('span',{className:'ind-km-origem',style:{bottom:-min/escala*100+'%'}}),
-                            h('span',{className:'ind-km-preenchimento',style:{background:cor,
+                            h('span',{className:'ind-km-preenchimento',style:{background:corBarra,
                                 bottom:(Math.min(0,valor)-min)/escala*100+'%',height:Math.abs(valor)/escala*100+'%'}})),
                         h('span',{className:'ind-km-eixo'},nome));
                 })) : vazio);
     }
     const ranking = classificar('km');
     const maiorKm = Math.max(1,...ranking.map(l=>l.km));
+    const temMetas = [...placas,...meses].some(l=>l.metaCustoKm!=null || l.metaConsumo!=null);
     return h('div',{className:'ind-km-graficos'},
+        temMetas && h('div',{className:'ind-legenda ind-km-legenda'},
+            h('span',null,h('i',{style:{background:COR_METAS_KM.dentro},'aria-hidden':true}),'Dentro da meta'),
+            h('span',null,h('i',{style:{background:COR_METAS_KM.fora},'aria-hidden':true}),'Fora da meta'),
+            h('small',null,'As metas são configuradas por tipo de veículo.')),
         barras('Custo por km por veículo','custoKm',formatoCusto,'#315b83',true),
         barras('Custo mensal por km','custoKm',formatoCusto,'#315b83',false),
         barras('Consumo médio por veículo','consumo',formatoConsumo,'#24755b',true),
@@ -83,7 +114,7 @@ function PainelGraficosKm({ linhas,filtroPlaca }) {
                 h('span',{className:'num'},distanciaIndicadorKm(l.km))))) : vazio));
 }
 
-function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,periodoValido:valido,atual,atualizar,situacoesMetas }) {
+function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,periodoValido:valido,atual,atualizar }) {
     const h = React.createElement;
     const {placa:placas,motorista} = filtros;
     const [formulario,setFormulario] = React.useState(null);
@@ -91,10 +122,16 @@ function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,period
     const [aviso,setAviso] = React.useState('');
     const dados = atual?.dados;
     const veiculos = dados?.veiculos || [];
-    const linhas = (dados?.linhas || []).filter(l=>veiculoNosFiltrosIndicadores(l,filtros) &&
-        (!motorista.length || (l.motoristas?.length ?
-            l.motoristas.some(m=>motorista.includes(m.id)) : motorista.includes('sem'))) &&
-        selecionaIndicador(filtros.situacaoMetas,situacoesMetas?.get(chavePlacaMesIndicadores(l)) ?? 'sem'));
+    const linhas = (dados?.linhas || []).filter(l=>{
+        if (!veiculoNosFiltrosIndicadores(l,filtros)) return false;
+        const temMotorista = l.motoristas?.length ? l.motoristas.some(m=>motorista.includes(m.id)) : motorista.includes('sem');
+        if (motorista.length && !temMotorista) return false;
+        if (!filtros.situacaoMetas.length) return true;
+        const {situacaoCusto,situacaoConsumo} = resumirIndicadoresKm([l]);
+        const situacoes = [situacaoCusto,situacaoConsumo];
+        const situacao = situacoes.includes('fora') ? 'fora' : situacoes.includes('dentro') ? 'dentro' : 'sem';
+        return filtros.situacaoMetas.includes(situacao);
+    });
     const ordenadas = [...linhas].sort((a,b)=>b.mes.localeCompare(a.mes)||a.placa.localeCompare(b.placa));
     const resumo = resumirIndicadoresKm(linhas);
     function abrir(acao,linha) {
@@ -110,8 +147,12 @@ function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,period
         atualizar();
     }
     const kpis = [
-        ['Custo por km',resumo.custoKm==null?'—':moedaDespesa(resumo.custoKm)+'/km','Despesas totais nas competências com quilometragem apurada'],
-        ['Consumo médio',resumo.consumo==null?'—':numeroIndicadorKm(resumo.consumo)+' km/L','KM e litros consumidos apurados no mesmo veículo e mês'],
+        ['Custo por km',resumo.custoKm==null?'—':moedaDespesa(resumo.custoKm)+'/km',
+            resumo.metaCustoKm==null?'Despesas ÷ KM nas competências com ambos apurados':
+                'Meta máxima '+moedaDespesa(resumo.metaCustoKm)+'/km',resumo.situacaoCusto],
+        ['Consumo médio',resumo.consumo==null?'—':numeroIndicadorKm(resumo.consumo)+' km/L',
+            resumo.metaConsumo==null?'KM e litros consumidos apurados no mesmo veículo e mês':
+                'Meta mínima '+numeroIndicadorKm(resumo.metaConsumo)+' km/L',resumo.situacaoConsumo],
         ['Total de KM rodados',distanciaIndicadorKm(resumo.km),'Soma das competências com quilometragem apurada'],
         ['Volume de diesel abastecido',litrosIndicadorKm(resumo.diesel),'Biodiesel abastecido '+litrosIndicadorKm(resumo.biodiesel)]
     ];
@@ -128,7 +169,7 @@ function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,period
             .ind-km-origem,.ind-km-preenchimento{position:absolute;display:block}
             .ind-km-origem{left:0;right:0;height:1px;background:var(--linha)}
             .ind-km-preenchimento{left:20%;right:20%;min-height:1px;border-radius:3px}
-            .ind-km-ranking{grid-column:1/-1}
+            .ind-km-ranking,.ind-km-legenda{grid-column:1/-1}
             .ind-km-ranking-lista{display:grid;gap:3px;max-height:270px;overflow:auto}
             .ind-km-ranking-linha{display:grid;grid-template-columns:80px minmax(18px,1fr) 90px;align-items:center;
                 gap:12px;padding:6px 8px;text-align:left;border-radius:6px;font-size:12px;color:inherit}
@@ -158,10 +199,13 @@ function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,period
         dados && motorista.length>0 && h('p',{className:'aviso-box'},
             'O motorista filtra as placas em que teve vínculo no mês. Os valores são do veículo na competência.'),
         dados && filtros.situacaoMetas.length>0 && h('p',{className:'muted'},
-            'O filtro considera as metas de faturamento e despesas da placa em cada mês.'),
-        dados && h('div',{className:'ind-kpis ind-km-kpis'},kpis.map(([titulo,valor,nota],i)=>
+            'O filtro considera as metas de consumo e custo por KM da placa em cada mês.'),
+        dados && h('div',{className:'ind-kpis ind-km-kpis'},kpis.map(([titulo,valor,nota,situacao],i)=>
             h('div',{key:titulo,className:'card ind-kpi'+(i===0?' ind-destaque':'')},
-                h('span',{className:'ind-kpi-titulo'},titulo),h('strong',{className:'ind-valor'},valor),h('small',null,nota)))),
+                h('span',{className:'ind-kpi-titulo'},titulo),
+                h('strong',{className:'ind-valor',style:{color:COR_METAS_KM[situacao]}},valor),
+                h('small',null,nota,COR_METAS_KM[situacao] ?
+                    ' · '+(situacao==='dentro'?'Dentro da meta':'Fora da meta') : '')))),
         dados && h(PainelGraficosKm,{linhas,filtroPlaca}),
         dados && h('details',{className:'card ind-grafico'},
             h('summary',null,'Outros indicadores de combustível'),
