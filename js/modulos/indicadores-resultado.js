@@ -37,13 +37,13 @@ function resumirResultadoFrota(linhas) {
     };
 }
 
-function IndicadorResultadoFrota() {
+function IndicadorResultadoFrota({ filtroPlaca }) {
     const h = React.createElement;
     const mesAtual = HOJE.slice(0,7);
     const inicioAno = mesAtual.slice(0,4) + '-01';
     const [inicio,setInicio] = React.useState(inicioAno);
     const [fim,setFim] = React.useState(mesAtual);
-    const [placas,setPlacas] = React.useState([]);
+    const {placas,mudar:setPlacas} = filtroPlaca;
     const [motoristas,setMotoristas] = React.useState([]);
     const [anos,setAnos] = React.useState([]);
     const [tipos,setTipos] = React.useState([]);
@@ -77,14 +77,14 @@ function IndicadorResultadoFrota() {
     const formatarMargem = valor => valor===null?'—':percentual(valor);
     const anoDe = l=>String(l.anoFabricacao ?? 'sem');
     const tipoDe = l=>l.tipo || 'sem';
-    const placaDe = l=>l.placa || 'geral';
+    const chavePlaca = placa=>placa || 'sem';
     const inclui = (selecao,valor) => !selecao.length || selecao.includes(valor);
     const selecaoMotoristas = new Set(motoristas);
     const estados = [['positivo','Positivo'],['negativo','Negativo'],['zerado','Zerado']];
     const estado = valor => Math.round(valor*100)>0?'positivo':Math.round(valor*100)<0?'negativo':'zerado';
     const cor = valor => ({positivo:'#218454',negativo:'#bd4237',zerado:'#65747b'})[estado(valor)];
     const rotuloEstado = valor => estados.find(([id])=>id===estado(valor))[1];
-    const linhas = base.filter(l=>inclui(placas,placaDe(l))&&inclui(anos,anoDe(l))&&inclui(tipos,tipoDe(l)))
+    const linhas = base.filter(l=>inclui(placas,chavePlaca(l.placa))&&inclui(anos,anoDe(l))&&inclui(tipos,tipoDe(l)))
         .flatMap(l=>{
             let receita = l.receita;
             let despesas = l.despesas;
@@ -137,14 +137,15 @@ function IndicadorResultadoFrota() {
         ['Frete por tonelada',totais.peso>0?moeda(totais.faturamento/totais.peso):'—'],
         ['Despesa por tonelada',totais.peso>0?moeda(totais.despesa/totais.peso):'—']
     ];
-    function grafico(titulo,itens,nome,medidas) {
+    function grafico(titulo,itens,nome,medidas,porVeiculo = false) {
         const max = Math.max(1,...itens.flatMap(l=>medidas.map(([campo])=>Math.abs(l[campo]))));
         return h('details',{className:'card ind-grafico'},
             h('summary',null,titulo),
             medidas.length>1 && h('div',{className:'ind-legenda ind-resultado-series'},
                 medidas.map(([campo,rotulo,tinta])=>h('span',{key:campo},h('i',{style:{background:tinta}}),rotulo))),
             h('div',{className:'ind-grafico-dados'},itens.map(l=>
-                h('div',{key:l.id,className:'ind-resultado-linha'},
+                h(porVeiculo?'button':'div',{key:l.id,className:'ind-resultado-linha',
+                    ...(porVeiculo?acaoFiltroPlaca(filtroPlaca,chavePlaca(l.id),nome(l.id)):{})},
                     h('strong',null,nome(l.id)),
                     h('div',{className:'ind-resultado-barras'},medidas.map(([campo,rotulo,tinta])=>
                         h('div',{key:campo,className:'ind-resultado-barra',title:rotulo+' · '+moeda(l[campo])},
@@ -176,7 +177,7 @@ function IndicadorResultadoFrota() {
             h('div',{className:'ind-filtros-principais'},
                 h('label',null,'Competência inicial',h('input',{type:'month',value:inicio,onChange:e=>setInicio(e.target.value)})),
                 h('label',null,'Competência final',h('input',{type:'month',value:fim,onChange:e=>setFim(e.target.value)})),
-                filtro('Placa',placas,setPlacas,opcoes(base.map(l=>[placaDe(l),nomePlacaDespesa(l.placa)]))),
+                filtro('Placa',placas,setPlacas,opcoes(base.map(l=>[chavePlaca(l.placa),nomePlacaDespesa(l.placa)]))),
                 filtro('Motorista',motoristas,setMotoristas,opcoes(base.flatMap(l=>[
                     ...(l.receita?.motoristas || []).map(m=>[m.id,m.nome]),
                     ...l.despesas.map(d=>[d.motoristaId,d.motorista])
@@ -206,8 +207,8 @@ function IndicadorResultadoFrota() {
                         h('strong',{className:'ind-valor num',style:nome==='Resultado'?{color:cor(totais.resultado)}:undefined},valor)))),
                 h('div',{className:'ind-graficos'},
                     h('div',{className:'ind-coluna-graficos'},
-                        grafico('Resultado por placa',porPlaca,nomePlacaDespesa,medidasResultado),
-                        grafico('Faturamento e despesas por placa',porPlaca,nomePlacaDespesa,medidasComparacao)),
+                        grafico('Resultado por placa',porPlaca,nomePlacaDespesa,medidasResultado,true),
+                        grafico('Faturamento e despesas por placa',porPlaca,nomePlacaDespesa,medidasComparacao,true)),
                     h('div',{className:'ind-coluna-graficos'},
                         grafico('Resultado por mês',porMes,competenciaDespesa,medidasResultado),
                         grafico('Faturamento e despesas por mês',porMes,competenciaDespesa,medidasComparacao))),
@@ -217,7 +218,7 @@ function IndicadorResultadoFrota() {
                         cabecalhoOrdenacaoData('Mês',ordem,()=>setOrdem(v=>v==='asc'?'desc':'asc')),
                         'Placa','Tipo','Motorista(s)','Faturamento','Despesas','Resultado','Margem','Situação','Detalhes'
                     ],ordenadas.map(l=>[
-                        l.id,competenciaDespesa(l.mes),nomePlacaDespesa(l.placa),l.tipo||'—',l.nomes||'—',
+                        l.id,competenciaDespesa(l.mes),botaoPlacaIndicadores(filtroPlaca,chavePlaca(l.placa),nomePlacaDespesa(l.placa)),l.tipo||'—',l.nomes||'—',
                         moeda(l.faturamento),moeda(l.despesa),
                         h('strong',{style:{color:cor(l.resultado)}},moeda(l.resultado)),formatarMargem(l.margem),rotuloEstado(l.resultado),
                         h('div',{className:'row',style:{gap:6,flexWrap:'wrap'}},
