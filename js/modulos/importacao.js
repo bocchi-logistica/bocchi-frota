@@ -142,7 +142,7 @@ function AdmImportarCargas({ st, setSt, toast }) {
                     catch (e) {
                         const status = Number(e.status || 0);
                         const falhaTemporaria = !status || [408, 425, 429, 500, 502, 503, 504].includes(status) || e.name === 'AbortError' || /failed to fetch|network|timeout|aborted/i.test(String(e.message || ''));
-                        if (tentativa === MAX_TENTATIVAS_LOTE || !falhaTemporaria) {
+                        if (limiteDiarioD1(e) || tentativa === MAX_TENTATIVAS_LOTE || !falhaTemporaria) {
                             e.message = 'Falha no lote ' + (indice + 1) + ' de ' + lotes.length + ' (' + competencia + '): ' + e.message;
                             throw e;
                         }
