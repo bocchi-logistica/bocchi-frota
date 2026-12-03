@@ -227,7 +227,6 @@ function IndicadoresFrotaPesada() {
         .ind-grafico-dados{max-height:280px;overflow-y:auto;display:grid;gap:3px;margin-top:10px}
         .ind-grafico-linha{display:grid;grid-template-columns:82px minmax(24px,1fr) minmax(112px,auto);gap:10px;align-items:center;width:100%;padding:7px 0;text-align:left;color:inherit;font-size:12px}
         button.ind-grafico-linha:hover{background:#f5f8f5;border-radius:6px}
-        .ind-roteiro{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
         @media(min-width:1500px){.ind-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}}
         @media(max-width:1000px){.ind-filtros-principais{grid-template-columns:repeat(2,minmax(0,1fr))}.ind-filtros-extras{grid-template-columns:repeat(2,minmax(0,1fr))}}
         @media(max-width:850px){.ind-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ind-graficos{grid-template-columns:1fr}}
@@ -251,16 +250,8 @@ function IndicadoresFrotaPesada() {
     if (paginaIndicador === 'resultado') {
         return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorResultadoFrota));
     }
-    if (paginaIndicador !== 'faturamento') {
-        const plano = {
-            titulo:'Quilometragem e consumo',
-            texto:'Aguardando a base de quilometragem e abastecimentos para calcular os indicadores.',
-            itens:[['Quilometragem','Km rodados por placa e mês.'],['Consumo','Litros abastecidos, km/L e evolução do consumo.'],
-                ['Custo por km','Despesas e combustível divididos pelos km do mesmo período.']]
-        };
-        return h('section',{className:'ind-conteudo'},estilo,navegacao,h('div',{className:'card'},
-            h('h2',null,plano.titulo),h('p',{className:'muted',style:{marginTop:8}},plano.texto)),
-            h('div',{className:'ind-roteiro'},plano.itens.map(([titulo,texto]) => h('div',{key:titulo,className:'card'},h('h3',null,titulo),h('p',{style:{marginTop:8}},texto)))));
+    if (paginaIndicador === 'km') {
+        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorKmConsumo));
     }
 
     function grafico(titulo, itens, campo, formato, selecionar) {
@@ -712,10 +703,12 @@ function DetalheIndicadorDespesas({linha,despesa,motorista,onVoltar}) {
             dados.lancamentos.length
                 ? tabelaIndicadorDespesas([
                     cabecalhoOrdenacaoData('Data',ordemData,()=>setOrdemData(v=>v==='asc'?'desc':'asc')),
-                    'Despesa','Conta contábil','Código item','Descrição item','Centro de custo','Fornecedor','Documento','Motorista vinculado','Valor'
+                    'Despesa','Conta contábil','Código item','Descrição item','Volume / qtd.','Centro de custo','Fornecedor','Documento','Motorista vinculado','Valor'
                 ],dados.lancamentos.map(l=>[l.id,l.data.split('-').reverse().join('/'),l.despesa,
-                    [l.conta,l.descricaoConta].filter(Boolean).join(' · '),l.item||'—',l.descricaoItem||'—',l.centro||'—',
-                    l.fornecedor||'—',l.documento||'—',l.motorista,moedaDespesa(l.valor)]))
+                    [l.conta,l.descricaoConta].filter(Boolean).join(' · '),l.item||'—',l.descricaoItem||'—',
+                    l.movimento ? litrosIndicadorKm(l.volume) : (l.volume||'—'),l.centro||'—',
+                    l.fornecedor||'—',l.movimento ? [l.documento,l.dataNota&&('Nota em '+dataIndicadorKm(l.dataNota))].filter(Boolean).join(' · ')||'—' :
+                        (l.documento||'—'),l.motorista,moedaDespesa(l.valor)]))
                 : h('p',null,'Nenhum lançamento encontrado.'),
             h('div',{className:'row',style:{gap:10,marginTop:12}},
                 h('button',{type:'button',className:'btn btn-s btn-sm',disabled:pagina<=1,onClick:()=>mover(pagina-1)},'Anterior'),
