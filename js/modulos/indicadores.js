@@ -589,7 +589,7 @@ function IndicadorDespesas({ filtroPlaca }) {
                 return h(porPlaca?'button':'div',{key:l.nome,className:'ind-despesa-barra-linha',title:legenda,
                     ...(porPlaca?acaoFiltroPlaca(filtroPlaca,l.nome):{})},
                     h('span',null,l.nome,l.comparacaoParcial && h('small',{className:'muted ind-despesa-meta-parcial'},'Meta parcial')),
-                    h('div',{className:'ind-barra','aria-hidden':true},
+                    h('span',{className:'ind-barra','aria-hidden':true},
                         h('span',{style:{width:Math.abs(l.valor)/max*100+'%',background:cor(l)}})),
                     h('span',{className:'ind-despesa-valores'},
                         h('strong',{className:'num'},moedaDespesa(l.valor)),

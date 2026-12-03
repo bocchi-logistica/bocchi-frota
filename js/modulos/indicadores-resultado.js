@@ -147,8 +147,8 @@ function IndicadorResultadoFrota({ filtroPlaca }) {
                 h(porVeiculo?'button':'div',{key:l.id,className:'ind-resultado-linha',
                     ...(porVeiculo?acaoFiltroPlaca(filtroPlaca,chavePlaca(l.id),nome(l.id)):{})},
                     h('strong',null,nome(l.id)),
-                    h('div',{className:'ind-resultado-barras'},medidas.map(([campo,rotulo,tinta])=>
-                        h('div',{key:campo,className:'ind-resultado-barra',title:rotulo+' · '+moeda(l[campo])},
+                    h('span',{className:'ind-resultado-barras'},medidas.map(([campo,rotulo,tinta])=>
+                        h('span',{key:campo,className:'ind-resultado-barra',title:rotulo+' · '+moeda(l[campo])},
                             h('span',{className:'ind-barra','aria-hidden':true},
                                 h('span',{style:{width:Math.abs(l[campo])/max*100+'%',background:tinta || cor(l[campo])}})),
                             h('span',{className:'num','aria-label':rotulo+' '+moeda(l[campo])},moeda(l[campo])))))))));
