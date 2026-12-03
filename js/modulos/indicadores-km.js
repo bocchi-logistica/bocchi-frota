@@ -5,42 +5,22 @@ const litrosIndicadorKm = valor => valor == null ? '—' : numeroIndicadorKm(val
 const distanciaIndicadorKm = valor => valor == null ? '—' : numeroIndicadorKm(valor)+' km';
 const razaoIndicadorKm = (valor,divisor,formato,sufixo) => divisor>0 ? formato(valor/divisor)+sufixo : '—';
 
-function IndicadorKmConsumo({ filtroPlaca }) {
+function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,periodoValido:valido,atual,atualizar }) {
     const h = React.createElement;
-    const mesAtual = HOJE.slice(0,7);
-    const inicioAno = mesAtual.slice(0,4)+'-01';
-    const [inicio,setInicio] = React.useState(inicioAno);
-    const [fim,setFim] = React.useState(mesAtual);
-    const {placas,mudar:setPlacas} = filtroPlaca;
-    const [tipos,setTipos] = React.useState([]);
-    const [revisao,setRevisao] = React.useState(0);
-    const [consulta,setConsulta] = React.useState(null);
+    const {placa:placas,motorista} = filtros;
     const [formulario,setFormulario] = React.useState(null);
     const [historico,setHistorico] = React.useState(null);
     const [aviso,setAviso] = React.useState('');
-    const indice = mes => Number(mes.slice(0,4))*12+Number(mes.slice(5));
-    const valido = inicio && fim && inicio<=fim && indice(fim)-indice(inicio)<12;
-    const chave = [inicio,fim,revisao].join('/');
-    React.useEffect(()=>{
-        if (!valido) return;
-        let ativo = true;
-        const filtro = new URLSearchParams({competencia:inicio,ateCompetencia:fim});
-        ApiService._req('GET',ROTA_INDICADOR_KM+'?'+filtro)
-            .then(dados=>{if(ativo)setConsulta({chave,dados});})
-            .catch(e=>{if(ativo)setConsulta({chave,erro:e.message});});
-        return ()=>{ativo=false;};
-    },[chave,valido,inicio,fim]);
-
-    const atual = consulta?.chave===chave ? consulta : null;
     const dados = atual?.dados;
     const veiculos = dados?.veiculos || [];
-    const linhas = (dados?.linhas || []).filter(l=>(!placas.length||placas.includes(l.placa))&&(!tipos.length||tipos.includes(l.tipo)));
+    const linhas = (dados?.linhas || []).filter(l=>veiculoNosFiltrosIndicadores(l,filtros) &&
+        (!motorista.length || (l.motoristas?.length ?
+            l.motoristas.some(m=>motorista.includes(m.id)) : motorista.includes('sem'))));
     const ordenadas = [...linhas].sort((a,b)=>b.mes.localeCompare(a.mes)||a.placa.localeCompare(b.placa));
     const soma = (itens,campo) => itens.reduce((s,l)=>s+(l[campo]??0),0);
     const comKm = linhas.filter(l=>l.km!=null);
     const comConsumo = linhas.filter(l=>l.litros!=null);
     const comAmbos = comKm.filter(l=>l.litros>0);
-    const selecao = (nome,selecionados,mudar,opcoes) => h(FiltroMultiploIndicadores,{nome,selecionados,mudar,opcoes});
     function abrir(acao,linha) {
         setAviso('');
         setFormulario({
@@ -51,7 +31,7 @@ function IndicadorKmConsumo({ filtroPlaca }) {
         setFormulario(null);
         setHistorico(null);
         setAviso(acao==='odometro'?'Leitura registrada.':'Ajuste salvo. Despesas e Resultado Final já consultam o novo valor.');
-        setRevisao(v=>v+1);
+        atualizar();
     }
     const kpis = [
         ['KM rodados',comKm.length?distanciaIndicadorKm(soma(comKm,'km')):'—',comKm.length+' de '+linhas.length+' placas/mês com KM'],
@@ -67,19 +47,13 @@ function IndicadorKmConsumo({ filtroPlaca }) {
             dados?.podeEditar && h('div',{className:'row',style:{flexWrap:'wrap',gap:8}},
                 h('button',{className:'btn btn-s btn-sm',type:'button',onClick:()=>abrir('odometro')},'Registrar odômetro'),
                 h('button',{className:'btn btn-p btn-sm',type:'button',onClick:()=>abrir('ajuste')},'Ajustar KM e consumo'))),
-        h('div',{className:'card ind-filtros-card'},
-            h('div',{className:'ind-filtros-principais'},
-                h('label',null,'Competência inicial',h('input',{type:'month',value:inicio,onChange:e=>setInicio(e.target.value)})),
-                h('label',null,'Competência final',h('input',{type:'month',value:fim,onChange:e=>setFim(e.target.value)})),
-                selecao('Placa',placas,setPlacas,veiculos.map(v=>[v.placa,v.placa])),
-                selecao('Tipo de veículo',tipos,setTipos,[...new Set(veiculos.map(v=>v.tipo).filter(Boolean))].sort().map(t=>[t,t]))),
-            h('div',{className:'ind-acoes'},
-                h('button',{className:'btn btn-s',type:'button',onClick:()=>{setInicio(inicioAno);setFim(mesAtual);setPlacas([]);setTipos([]);}},'Limpar filtros'),
-                h('button',{className:'btn btn-p',type:'button',onClick:()=>setRevisao(v=>v+1)},'Atualizar dados'))),
+        barraFiltros,
         aviso && h('p',{role:'status'},aviso),
         !valido && h('p',{role:'alert',className:'erro-box'},'Selecione um período de até 12 competências.'),
         valido && !atual && h('p',{role:'status'},'Carregando quilometragem e combustível…'),
         atual?.erro && h('p',{role:'alert',className:'erro-box'},atual.erro),
+        dados && motorista.length>0 && h('p',{className:'aviso-box'},
+            'O motorista filtra as placas em que teve vínculo no mês. Os valores são do veículo na competência.'),
         dados && h('div',{className:'ind-kpis'},kpis.map(([titulo,valor,nota],i)=>
             h('div',{key:titulo,className:'card ind-kpi'+(i===0?' ind-destaque':'')},
                 h('span',{className:'ind-kpi-titulo'},titulo),h('strong',{className:'ind-valor'},valor),h('small',null,nota)))),
