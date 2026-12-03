@@ -61,8 +61,7 @@ function AdmImportarCargas({ st, setSt, toast }) {
                         premiacao: r['PREMIAÇÃO'] == null ? null : Number(r['PREMIAÇÃO']) || 0, maiorKM: String(r['MAIOR KM?'] || ''), distancia: Number(r['DISTANCIA']) || 0,
                         freteOriginal: Number(r['FRETE ORIGINAL']) || 0, diferenca: Number(r['DIFERENÇA']) || 0 });
                 });
-                // Identidade baseada nos dados, independente de arquivo, aba ou posição.
-                // Ocorrências idênticas recebem sequência para não descartar cargas legítimas.
+                // Sem NF, a sequência distingue ocorrências com os mesmos dados.
                 const ocorrencias = new Map();
                 novas.forEach(c => {
                     const identidade = JSON.stringify([c.data,c.placa,c.numeroNota,String(c.origem).toUpperCase(),String(c.destino).toUpperCase(),String(c.produto).toUpperCase(),Number(c.pesoBruto||c.pesoTon*1000),Number(c.pesoTon||0),Number(c.valorTon||0),Number(c.freteTotal||0),Number(c.distancia||0)]);
@@ -103,6 +102,23 @@ function AdmImportarCargas({ st, setSt, toast }) {
         if (!cargasFiltradas.length) {
             setErro('Selecione ao menos uma competência com cargas para importar.');
             return;
+        }
+        const porNota = new Map();
+        const normalizar = valor => String(valor || '').trim().toUpperCase();
+        for (const c of cargasFiltradas) {
+            if (!normalizar(c.numeroNota)) continue;
+            const chave = JSON.stringify([c.data, normalizar(c.placa).replace(/[^A-Z0-9]/g, ''),
+                ...[c.numeroNota, c.origem, c.destino, c.produto].map(normalizar)]);
+            const pesoBruto = c.pesoBruto || c.pesoTon * 1000;
+            const valores = JSON.stringify([pesoBruto, c.pesoTon || pesoBruto / 1000, c.valorTon,
+                c.freteTotal, c.premiacao, c.maiorKM, c.distancia, c.freteOriginal, c.diferenca]);
+            const anterior = porNota.get(chave);
+            if (anterior && anterior.valores !== valores) {
+                setErro('A NF ' + c.numeroNota + ' da placa ' + c.placa + ' tem valores diferentes nas linhas ' +
+                    anterior.linha + ' e ' + c.linhaOrigem + '. Mantenha a linha correta e carregue a planilha novamente.');
+                return;
+            }
+            porNota.set(chave, { valores, linha: c.linhaOrigem });
         }
         setEnviando(true);
         setErro('');
@@ -229,7 +245,7 @@ function AdmImportarCargas({ st, setSt, toast }) {
                 React.createElement("div", { className: "row", style: { marginTop: 12 } },
                     React.createElement("button", { className: "btn btn-g", onClick: () => setResumo(null), disabled: enviando }, "Cancelar"),
                     React.createElement("button", { className: "btn btn-p grow", onClick: confirmar, disabled: enviando || !cargasFiltradas.length }, enviando ? 'Importando em lotes...' : 'Confirmar importação'))),
-        React.createElement("div", { className: "aviso-box" }, "A planilha completa \u00E9 lida apenas no navegador. Somente as compet\u00EAncias, placa e per\u00EDodo selecionados s\u00E3o enviados \u00E0 API. Cargas iguais s\u00E3o mantidas, alteradas s\u00E3o atualizadas e novas s\u00E3o inclu\u00EDdas.")));
+        React.createElement("div", { className: "aviso-box" }, "A planilha completa \u00E9 lida apenas no navegador. Somente as compet\u00EAncias, placa e per\u00EDodo selecionados s\u00E3o enviados \u00E0 API. Com NF, a mesma data, placa, rota e produto identificam a carga. Peso e frete corrigidos atualizam o lançamento existente.")));
 }
 
 const COLUNAS_DESPESAS = {
