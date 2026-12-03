@@ -1,4 +1,12 @@
 /* ================= MOTORISTA: CARGAS ================= */
+function avisoFaixaPbtCarga(carga) {
+    const abaixo = carga.pbtMotivo === 'ABAIXO_DA_FAIXA';
+    if (!abaixo && carga.pbtMotivo !== 'ACIMA_DA_FAIXA') return 'PBT fora da faixa';
+    const aviso = abaixo ? 'PBT abaixo do mínimo' : 'PBT acima do limite';
+    const limiteKg = Number(abaixo ? carga.limiteInferiorKg : carga.limiteSuperiorKg);
+    return Number.isFinite(limiteKg) && limiteKg > 0 ? aviso + ' de ' + brn(limiteKg / 1000, 2) + '\u00a0t' : aviso;
+}
+
 function TelaCargas({ st: estadoPortal, setSt, user, toast }) {
     const [mes, setMes] = useState(MES_ATUAL);
     const [revisao, setRevisao] = useState(0);
@@ -102,7 +110,6 @@ function TelaCargas({ st: estadoPortal, setSt, user, toast }) {
         cargasMes.map(c => {
             const ct = contestDaCarga(c.id);
             const detalhesAbertos = ct && detalheContestacao === String(ct.id);
-            const limiteFaixaKg = c.pbtMotivo === 'ABAIXO_DA_FAIXA' ? c.limiteInferiorKg : c.limiteSuperiorKg;
             return (React.createElement("div", { className: "card carga", key: c.id },
                 React.createElement("div", { className: "row" },
                     React.createElement("div", { className: "grow" },
@@ -126,10 +133,7 @@ function TelaCargas({ st: estadoPortal, setSt, user, toast }) {
                             React.createElement("span", { className: "num" },
                                 c.valor != null && c.peso > 0 ? brl(c.valor / c.peso) + '/t' : '—')),
                         c.pbtForaFaixa && React.createElement("div", { className: "tag tag-neg", style: { marginTop: 7 } },
-                            "PBT fora da faixa \u2014 limite ",
-                            React.createElement("span", { style: { whiteSpace: 'nowrap' } },
-                                brn(Number(limiteFaixaKg || 0) / 1000, 2),
-                                " t"))),
+                            avisoFaixaPbtCarga(c))),
                     React.createElement("div", { style: { textAlign: 'right' } },
                         React.createElement("div", { className: "valor num" }, brl(c.valor)),
                         ct ? React.createElement(StatusTag, { s: ct.status }) :
