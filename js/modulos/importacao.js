@@ -288,34 +288,58 @@ function lerPlanilhaDespesas(workbook) {
     return lancamentos;
 }
 
+// Mantém a leitura da placa alinhada com o indicador de despesas.
+function placaCentroCustoDespesa(descricao) {
+    const centro = descricao.trim().toUpperCase();
+    const inicio = centro.indexOf('PLACA ');
+    const placa = inicio < 0 ? '' : centro.slice(inicio + 6).replace(/[ -]/g, '').slice(0, 7);
+    return /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa) ? placa : '';
+}
+
 function AdmImportarDespesas() {
     const h = React.createElement;
     const [previa, setPrevia] = useState(null);
     const [meses, setMeses] = useState([]);
+    const [placasExcluidas, setPlacasExcluidas] = useState([]);
+    const [incluirSemPlaca, setIncluirSemPlaca] = useState(true);
+    const [buscaPlaca, setBuscaPlaca] = useState('');
     const [ocupado, setOcupado] = useState(false);
     const [erro, setErro] = useState('');
     const [retorno, setRetorno] = useState('');
     const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
     const selecionadas = new Set(meses);
-    const linhas = previa?.linhas.filter(linha => selecionadas.has(linha.data.slice(0, 7))) || [];
+    const excluidas = new Set(placasExcluidas);
+    const termoPlaca = buscaPlaca.trim().toUpperCase().replace(/[ -]/g, '');
+    const placasVisiveis = previa?.placas.filter(placa => placa.includes(termoPlaca)) || [];
+    const linhas = previa?.itens.filter(({linha, placa}) => selecionadas.has(linha.data.slice(0, 7)) &&
+        (placa ? !excluidas.has(placa) : incluirSemPlaca)).map(({linha}) => linha) || [];
     const total = linhas.reduce((soma, linha) => soma + linha.valor, 0);
+    const estiloCaixa = {display:'flex',alignItems:'center',gap:8,margin:0};
+    const estiloMarcacao = {width:16,height:16,margin:0,accentColor:'var(--mata)'};
+
 
     async function carregar(arquivo) {
         if (!arquivo) return;
         setOcupado(true);
         setPrevia(null);
         setMeses([]);
+        setPlacasExcluidas([]);
+        setIncluirSemPlaca(true);
+        setBuscaPlaca('');
         setErro('');
         setRetorno('');
         try {
             const linhasArquivo = lerPlanilhaDespesas(XLSX.read(await arquivo.arrayBuffer()));
             const competencias = [...new Set(linhasArquivo.map(linha => linha.data.slice(0, 7)))].sort();
-            setPrevia({ arquivo: arquivo.name, linhas: linhasArquivo, competencias });
+            const itens = linhasArquivo.map(linha => ({linha, placa:placaCentroCustoDespesa(linha.descricaoCentroCusto)}));
+            const placas = [...new Set(itens.map(item=>item.placa).filter(Boolean))].sort();
+            setPrevia({ arquivo:arquivo.name, itens, competencias, placas, temCustosGerais:itens.some(item=>!item.placa) });
         } catch (e) { setErro(e.message); }
         finally { setOcupado(false); }
     }
 
     async function gravar() {
+        if (ocupado || !linhas.length) return;
         setOcupado(true);
         setErro('');
         setRetorno('');
@@ -347,7 +371,28 @@ function AdmImportarDespesas() {
                 h('button', { type: 'button', className: 'btn btn-s btn-sm', style: { marginTop: 8 }, disabled: ocupado,
                     onClick: () => setMeses(meses.length === previa.competencias.length ? [] : previa.competencias) },
                     meses.length === previa.competencias.length ? 'Limpar seleção' : 'Selecionar todos')),
-            h('p', null, linhas.length + ' lançamentos selecionados · ' + moeda.format(total)),
+            h('fieldset',{style:{marginBlock:12,padding:10},disabled:ocupado},
+                h('legend',null,'Placas para importar'),
+                previa.placas.length > 0 && h(React.Fragment,null,
+                    h('div',{className:'row',style:{gap:8,flexWrap:'wrap'}},
+                        h('button',{type:'button',className:'btn btn-s btn-sm',disabled:!excluidas.size,
+                            onClick:()=>setPlacasExcluidas([])},'Selecionar todas'),
+                        h('button',{type:'button',className:'btn btn-s btn-sm',disabled:excluidas.size===previa.placas.length,
+                            onClick:()=>setPlacasExcluidas(previa.placas)},'Desmarcar todas'),
+                        h('span',{className:'muted'},(previa.placas.length-excluidas.size)+' de '+previa.placas.length+' placas selecionadas')),
+                    previa.placas.length > 8 && h('input',{type:'search',value:buscaPlaca,placeholder:'Buscar placa',
+                        'aria-label':'Buscar placa no arquivo',style:{marginBlock:8,maxWidth:300},
+                        onChange:e=>setBuscaPlaca(e.target.value)}),
+                    h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(128px,1fr))',
+                        gap:8,maxHeight:200,overflowY:'auto',padding:'6px 2px',marginBlock:6}},
+                        placasVisiveis.map(placa=>h('label',{key:placa,style:estiloCaixa},
+                            h('input',{type:'checkbox',checked:!excluidas.has(placa),style:estiloMarcacao,
+                                onChange:e=>setPlacasExcluidas(v=>e.target.checked ? v.filter(p=>p!==placa) : [...v,placa])}),placa))),
+                    !placasVisiveis.length && h('p',{className:'muted'},'Nenhuma placa encontrada.')),
+                previa.temCustosGerais && h('label',{style:{...estiloCaixa,paddingBlock:6}},
+                    h('input',{type:'checkbox',checked:incluirSemPlaca,style:estiloMarcacao,
+                        onChange:e=>setIncluirSemPlaca(e.target.checked)}),'Incluir despesas sem placa')),
+            h('p', { role: 'status' }, linhas.length + ' lançamentos selecionados · ' + moeda.format(total)),
             h('button', { type: 'button', className: 'btn btn-p', disabled: ocupado || !linhas.length, onClick: gravar }, 'Confirmar importação')),
         retorno && h('p', { role: 'status' }, retorno));
 }
