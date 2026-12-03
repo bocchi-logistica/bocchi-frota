@@ -245,7 +245,7 @@ async function imprimirAuditoria(linha, competencia, janela) {
         const item = automaticas?.[pergunta.tipo] || rascunho.respostas[pergunta.id];
         const secao = adicionar('section', '');
         if (item?.motivo) adicionar('p', item.motivo, secao);
-        adicionar('strong', pergunta.ordem + '. ' + pergunta.titulo, secao);
+        adicionar('strong', pergunta.titulo, secao);
         adicionar('p', pergunta.descricao, secao);
         adicionar('p', 'Peso ' + pergunta.peso + ' · Nota ' + (item?.nota ?? 'pendente'), secao);
         if (item?.justificativa) adicionar('p', item.justificativa, secao);
@@ -258,7 +258,7 @@ async function imprimirAuditoria(linha, competencia, janela) {
             const url = URL.createObjectURL(await foto.blob());
             urls.push(url);
             const img = adicionar('img', '', secao);
-            img.alt = 'Evidência da pergunta ' + pergunta.ordem;
+            img.alt = 'Evidência de ' + pergunta.titulo;
             img.src = url;
             await img.decode();
         } catch {
@@ -277,14 +277,41 @@ function CadastroPerguntasAuditoria({ modelo, editar, rota }) {
     const [busca, setBusca] = useState('');
     const [mensagem, setMensagem] = useState('');
     const [salvando, setSalvando] = useState(false);
-    const alteradas = perguntas.filter((p, i) => p !== originais[i] &&
+    const [versaoCadastro, setVersaoCadastro] = useState(modelo.versaoCadastro ?? 0);
+    const proximoRascunho = React.useRef(0);
+    const alteradas = perguntas.filter((p, i) => p.id !== originais[i]?.id ||
         ['titulo', 'descricao', 'peso', 'ativa'].some(campo => p[campo] !== originais[i][campo])).length;
+    const manual = p => p.tipo === 'MANUAL';
+    const mesmasPerguntas = p => perguntas.filter(item => manual(item) === manual(p));
     const termo = normalizar(busca);
     const visiveis = perguntas.filter(p => p.id === aberta || normalizar(p.titulo + ' ' + p.descricao).includes(termo));
     const grupos = [
-        ['Retornos automáticos', visiveis.filter(p => p.tipo !== 'MANUAL')],
-        ['Perguntas manuais', visiveis.filter(p => p.tipo === 'MANUAL')]
+        ['Retornos automáticos', visiveis.filter(p => !manual(p))],
+        ['Perguntas manuais', visiveis.filter(manual)]
     ];
+    const adicionar = () => {
+        const id = 'nova-' + ++proximoRascunho.current;
+        setPerguntas(lista => [...lista, { id, nova: true, tipo: 'MANUAL', titulo: '', descricao: '', peso: 1, ativa: true }]);
+        setBusca('');
+        setMensagem('');
+        setAberta(id);
+    };
+    const descartar = p => {
+        setPerguntas(lista => lista.filter(item => item.id !== p.id));
+        setAberta(null);
+        setMensagem('');
+    };
+    const mover = (pergunta, vizinha) => {
+        setPerguntas(lista => {
+            const atual = lista.findIndex(p => p.id === pergunta.id);
+            const destino = lista.findIndex(p => p.id === vizinha.id);
+            const ordenada = [...lista];
+            [ordenada[atual], ordenada[destino]] = [ordenada[destino], ordenada[atual]];
+            return ordenada;
+        });
+        setBusca('');
+        setMensagem('');
+    };
     const alterar = (id, campo, valor) => {
         setMensagem('');
         setPerguntas(lista => lista.map(p => p.id === id ? { ...p, [campo]: valor } : p));
@@ -294,7 +321,7 @@ function CadastroPerguntasAuditoria({ modelo, editar, rota }) {
         if (invalida) {
             setBusca('');
             setAberta(invalida.id);
-            setMensagem('Revise a pergunta ' + invalida.ordem + '. Preencha título e descrição e informe um peso inteiro de 1 a 100.');
+            setMensagem('Revise ' + (invalida.titulo.trim() ? '“' + invalida.titulo.trim() + '”' : 'a nova pergunta') + '. Preencha título e descrição e informe um peso inteiro de 1 a 100.');
             return;
         }
         if (!perguntas.some(p => p.ativa)) {
@@ -304,9 +331,12 @@ function CadastroPerguntasAuditoria({ modelo, editar, rota }) {
         setSalvando(true);
         setMensagem('');
         try {
-            const resultado = await ApiService._req('PATCH', rota, { perguntas });
+            const cadastro = perguntas.map(({ id, nova, titulo, descricao, peso, ativa }) => ({ id: nova ? null : id, titulo, descricao, peso, ativa }));
+            const resultado = await ApiService._req('PATCH', rota, { perguntas: cadastro, versaoCadastro });
             setPerguntas(resultado.modelo.perguntas);
             setOriginais(resultado.modelo.perguntas);
+            setVersaoCadastro(resultado.modelo.versaoCadastro);
+            setAberta(id => resultado.modelo.perguntas.some(p => p.id === id) ? id : null);
             setMensagem('Cadastro atualizado.');
         } catch (erro) {
             setMensagem(erro.message);
@@ -321,6 +351,7 @@ function CadastroPerguntasAuditoria({ modelo, editar, rota }) {
                 h('p', { className: 'muted' }, perguntas.filter(p => p.ativa).length, ' de ', perguntas.length, ' ativas · Notas ', modelo.notas.join(', '))),
             editar && h('div', { className: 'premiacao-perguntas-salvar' },
                 alteradas > 0 && h('span', { className: 'muted' }, alteradas, alteradas === 1 ? ' pergunta alterada' : ' perguntas alteradas'),
+                h('button', { type: 'button', className: 'btn btn-s', disabled: salvando, onClick: adicionar }, '+ Nova pergunta'),
                 h('button', { type: 'button', className: 'btn btn-p', disabled: salvando || !alteradas, onClick: salvar }, salvando ? 'Salvando…' : 'Salvar cadastro')),
             mensagem && h('p', { className: 'premiacao-perguntas-mensagem', role: 'status' }, mensagem)),
         !visiveis.length && h('p', { className: 'muted' }, 'Nenhuma pergunta encontrada.'),
@@ -329,22 +360,33 @@ function CadastroPerguntasAuditoria({ modelo, editar, rota }) {
             h('ul', { className: 'premiacao-auditoria-lista' }, itens.map(p => {
                 const expandida = aberta === p.id;
                 const painelId = 'cadastro-pergunta-auditoria-' + p.id;
+                const grupo = mesmasPerguntas(p);
+                const posicao = grupo.indexOf(p);
+                const tituloPergunta = p.titulo || 'Nova pergunta manual';
                 return h('li', { key: p.id, className: 'premiacao-perguntas-item' },
+                    h('div', { className: 'premiacao-perguntas-controle' },
                     h('button', { type: 'button', className: 'premiacao-perguntas-linha', 'aria-expanded': expandida, 'aria-controls': painelId, onClick: () => setAberta(expandida ? null : p.id) },
-                        h('strong', null, p.ordem, '. ', p.titulo || 'Título pendente'),
+                        h('strong', null, tituloPergunta),
                         h('span', { className: 'premiacao-perguntas-detalhes' },
                             h('span', { className: 'muted' }, 'Peso ', p.peso || '—'),
                             h('span', { className: 'tag ' + (p.ativa ? 'tag-ok' : 'tag-neutro') }, p.ativa ? 'Ativa' : 'Inativa'),
                             h('span', { className: 'premiacao-perguntas-seta', 'aria-hidden': true }, '⌄'))),
+                    editar && h('div', { className: 'premiacao-perguntas-ordem' }, [[-1, 'Subir', '↑'], [1, 'Descer', '↓']].map(([delta, acao, seta]) => {
+                        const vizinha = grupo[posicao + delta];
+                        return h('button', { key: acao, type: 'button', className: 'btn btn-g btn-sm', title: acao + ' pergunta',
+                            'aria-label': acao + ': ' + tituloPergunta, disabled: salvando || !vizinha, onClick: () => mover(p, vizinha) }, seta);
+                    }))),
                     h('div', { id: painelId, hidden: !expandida }, expandida && (editar ?
                         h('div', { className: 'premiacao-perguntas-editor' },
-                            h('label', null, 'Título', h('input', { disabled: salvando, maxLength: 160, value: p.titulo, onChange: e => alterar(p.id, 'titulo', e.target.value) })),
+                            h('label', null, 'Título', h('input', { autoFocus: p.nova, disabled: salvando, maxLength: 160, value: p.titulo, onChange: e => alterar(p.id, 'titulo', e.target.value) })),
                             h('label', null, 'Peso', h('input', { type: 'number', min: 1, max: 100, step: 1, disabled: salvando, value: p.peso, onChange: e => alterar(p.id, 'peso', e.target.value === '' ? '' : Number(e.target.value)) })),
                             h('label', { className: 'premiacao-perguntas-ativa' },
                                 h('input', { type: 'checkbox', checked: p.ativa, disabled: salvando, onChange: e => alterar(p.id, 'ativa', e.target.checked) }), 'Pergunta ativa'),
                             h('div', { className: 'premiacao-perguntas-descricao' },
                                 h('label', { htmlFor: painelId + '-descricao' }, 'Descrição'),
-                                h('textarea', { id: painelId + '-descricao', rows: 3, disabled: salvando, maxLength: 2000, value: p.descricao, onChange: e => alterar(p.id, 'descricao', e.target.value) }))) :
+                                h('textarea', { id: painelId + '-descricao', rows: 3, disabled: salvando, maxLength: 2000, value: p.descricao, onChange: e => alterar(p.id, 'descricao', e.target.value) })),
+                            p.nova && h('div', { className: 'premiacao-perguntas-descricao' },
+                                h('button', { type: 'button', className: 'btn btn-g btn-sm', disabled: salvando, onClick: () => descartar(p) }, 'Descartar nova pergunta'))) :
                         h('p', { className: 'premiacao-perguntas-consulta' }, p.descricao))));
             })))));
 }
@@ -490,7 +532,7 @@ function RascunhoAuditoria({ linha, competencia, onClose, editar, onAlterar }) {
     const perguntas = modelo?.perguntas || [];
     const renderPergunta = p => h('section', { className: 'premiacao-auditoria-item', key: p.id },
                 h('div', { className: 'premiacao-auditoria-item-titulo' },
-                    h('h4', null, p.ordem + '. ' + p.titulo),
+                    h('h4', null, p.titulo),
                     p.tipo !== 'MANUAL' && h('span', { className: 'tag ' + (automaticas[p.tipo]?.nota == null ? 'tag-pend' : 'tag-ok') },
                         automaticas[p.tipo]?.nota == null ? 'Pendente' : 'Nota ' + automaticas[p.tipo].nota)),
                 h('p', { className: 'muted' }, p.descricao),
