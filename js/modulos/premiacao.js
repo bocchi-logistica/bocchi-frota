@@ -449,6 +449,80 @@ function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar, re
                      }, 'Gerar relatório'))))) : h('p', { className: 'muted' }, 'Nenhuma avaliação para os filtros selecionados.')));
 }
 
+function FaixasNotasAuditoria({ pergunta, competencia, editar, temRascunho, onSalvarFaixas }) {
+    const h = React.createElement;
+    const [editor, setEditor] = useState(null);
+    const [ocupado, setOcupado] = useState(false);
+    const [mensagem, setMensagem] = useState('');
+    const rota = '/admin/premiacao/auditoria?competencia=' + encodeURIComponent(competencia);
+    const pbt = pergunta.tipo === 'PBT';
+    const faixas = pergunta.faixasAutomaticas;
+    if (!faixas) return null;
+    const percentual = valor => Number(valor).toLocaleString('pt-BR') + '%';
+    const penalidades = valor => valor + (valor === 1 ? ' penalidade' : ' penalidades');
+    const criterios = valores => pbt ? [
+        valores.nota5 === 0 ? 'Sem penalidades' : 'Até ' + penalidades(valores.nota5),
+        valores.nota3 === valores.nota5 + 1 ? penalidades(valores.nota3) : 'Acima de ' + valores.nota5 + ' e até ' + penalidades(valores.nota3),
+        'Acima de ' + penalidades(valores.nota3)
+    ] : [
+        (valores.nota5 === 100 ? '' : 'A partir de ') + percentual(valores.nota5) + ' de cumprimento',
+        'De ' + percentual(valores.nota3) + ' até abaixo de ' + percentual(valores.nota5),
+        'Abaixo de ' + percentual(valores.nota3) + ' de cumprimento'
+    ];
+    const abrir = async () => {
+        setOcupado(true);
+        setMensagem('');
+        try {
+            const { modelo } = await ApiService._req('GET', rota);
+            const atual = modelo.perguntas.find(item => item.id === pergunta.id);
+            if (!atual?.faixasAutomaticas) throw new Error('As faixas atuais deste retorno não foram encontradas.');
+            setEditor({ modelo, valores: atual.faixasAutomaticas });
+        } catch (erro) {
+            setMensagem(erro.message);
+        } finally {
+            setOcupado(false);
+        }
+    };
+    const salvar = async evento => {
+        evento.preventDefault();
+        setOcupado(true);
+        setMensagem('');
+        try {
+            const perguntas = editor.modelo.perguntas.map(item => item.id === pergunta.id ? { ...item, faixasAutomaticas: editor.valores } : item);
+            await ApiService._req('PATCH', rota, { perguntas, versaoCadastro: editor.modelo.versaoCadastro ?? 0 });
+            setEditor(null);
+            setMensagem('Faixas salvas para novas avaliações.');
+            onSalvarFaixas();
+        } catch (erro) {
+            setMensagem(erro.message);
+        } finally {
+            setOcupado(false);
+        }
+    };
+    const rotulos = ['Nota 5', 'Nota 3', 'Nota 1'];
+    return h('section', { className: 'premiacao-auditoria-faixas', 'aria-label': 'Critérios de nota de ' + pergunta.titulo },
+        h('div', { className: 'premiacao-auditoria-faixas-topo' },
+            h('strong', null, temRascunho ? 'Faixas de nota desta avaliação' : 'Faixas de nota'),
+            editar && !editor && h('button', { type: 'button', className: 'btn btn-g btn-sm', disabled: ocupado, onClick: abrir }, ocupado ? 'Carregando…' : 'Editar faixas')),
+        h('dl', { className: 'premiacao-auditoria-faixas-grid' }, criterios(faixas).map((criterio, i) =>
+            h('div', { key: rotulos[i] }, h('dt', null, rotulos[i]), h('dd', null, criterio)))),
+        editor && h('form', { className: 'premiacao-auditoria-faixas-form', onSubmit: salvar },
+            h('p', { className: 'muted' }, temRascunho ? 'A alteração vale para novas avaliações. Este rascunho usa as faixas salvas com ele.' : 'A alteração atualiza os parâmetros das novas avaliações.'),
+            h('div', { className: 'premiacao-auditoria-faixas-grid' },
+                ['nota5', 'nota3'].map((campo, i) => h('label', { key: campo }, rotulos[i] + ' · ' + (pbt ? 'máximo de penalidades' : 'cumprimento mínimo (%)'),
+                    h('input', { type: 'number', required: true, min: 0, max: pbt ? undefined : 100, step: pbt ? 1 : 0.01, disabled: ocupado || !editar,
+                        value: editor.valores[campo], onChange: e => {
+                            const valor = e.target.value === '' ? '' : Number(e.target.value);
+                            setEditor(atual => ({ ...atual, valores: { ...atual.valores, [campo]: valor } }));
+                        } }))),
+                h('div', null, h('strong', null, 'Nota 1'),
+                    h('p', null, editor.valores.nota3 === '' ? 'Informe o limite da nota 3.' : criterios(editor.valores)[2]))),
+            h('div', { className: 'premiacao-auditoria-acoes' },
+                h('button', { type: 'button', className: 'btn btn-g btn-sm', disabled: ocupado, onClick: () => { setEditor(null); setMensagem(''); } }, 'Cancelar'),
+                h('button', { type: 'submit', className: 'btn btn-p btn-sm', disabled: ocupado || !editar }, ocupado ? 'Salvando…' : 'Salvar faixas'))),
+        mensagem && h('p', { role: 'status' }, mensagem));
+}
+
 function RascunhoAuditoria({ linha, competencia, onClose, editar, onAlterar }) {
     const h = React.createElement;
     const [fechada, setFechada] = useState(null);
@@ -458,6 +532,7 @@ function RascunhoAuditoria({ linha, competencia, onClose, editar, onAlterar }) {
     const [mensagem, setMensagem] = useState('');
     const [salvando, setSalvando] = useState(false);
     const [fotoAberta, setFotoAberta] = useState(null);
+    const [temRascunho, setTemRascunho] = useState(false);
     const dialogo = React.useRef(null);
     useEffect(() => {
         const elemento = dialogo.current;
@@ -474,16 +549,29 @@ function RascunhoAuditoria({ linha, competencia, onClose, editar, onAlterar }) {
             setFechada(r.rascunho?.resultado || null);
             setAutomaticas(r.automaticas || {});
             setRespostas(r.rascunho?.respostas || {});
+            setTemRascunho(Boolean(r.rascunho));
         }).catch(e => { if (ativo) setMensagem(e.message); });
         return () => { ativo = false; };
     }, [rota]);
+    const atualizarFaixas = async () => {
+        if (temRascunho) return;
+        try {
+            const r = await ApiService._req('GET', rota);
+            setModelo(r.modelo);
+            setAutomaticas(r.automaticas || {});
+            setTemRascunho(Boolean(r.rascunho));
+        } catch (erro) {
+            setMensagem('Faixas salvas. Reabra a avaliação para atualizar as notas. ' + erro.message);
+        }
+    };
     const salvar = async (fechar = false) => {
         setSalvando(true);
         setMensagem('');
         try {
-            const r = await ApiService._req('POST', rota, { respostas, fechar });
+            const r = await ApiService._req('POST', rota, { respostas, fechar, versaoCadastro: modelo.versaoCadastro ?? 0 });
             if (r.rascunho.resultado) { setFechada(r.rascunho.resultado); setModelo(r.rascunho.modelo); setAutomaticas(r.rascunho.automaticas); }
             setRespostas(r.rascunho.respostas);
+            setTemRascunho(true);
             onAlterar();
             setMensagem(fechar ? 'Auditoria fechada e conferência registrada em Descontos.' : 'Rascunho salvo. Você pode fechar e retomar em Avaliações, na mesma competência e motorista.');
         } catch (e) { setMensagem(e.message); }
@@ -538,6 +626,7 @@ function RascunhoAuditoria({ linha, competencia, onClose, editar, onAlterar }) {
                 h('p', { className: 'muted' }, p.descricao),
                 p.tipo !== 'MANUAL' ? h(React.Fragment, null,
                     h('p', { className: 'premiacao-auditoria-retorno' }, automaticas[p.tipo]?.motivo || 'Dados automáticos indisponíveis.'),
+                    h(FaixasNotasAuditoria, { pergunta: p, competencia, editar: !somenteLeitura, temRascunho, onSalvarFaixas: atualizarFaixas }),
                     automaticas[p.tipo]?.evidencias?.length > 0 && h('details', null,
                         h('summary', null, 'Ver evidências'),
                         automaticas[p.tipo].evidencias.map((item, indice) => h('p', { key: indice }, p.tipo === 'PBT'

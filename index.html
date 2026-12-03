@@ -760,6 +760,14 @@ th.td-num{text-align:right}
 .premiacao-auditoria-item details{margin-top:6px;font-size:12px;overflow-wrap:anywhere}
 .premiacao-auditoria-item summary{color:var(--mata);cursor:pointer;font-weight:600}
 .premiacao-auditoria-retorno{font-size:13px;font-weight:600}
+.premiacao-auditoria-faixas{margin:10px 0 4px;padding:8px 10px;border:1px solid var(--linha);border-radius:8px;background:#f7f8f5;font-size:13px}
+.premiacao-auditoria-faixas-topo{display:flex;align-items:center;justify-content:space-between;gap:6px 12px;flex-wrap:wrap;margin-bottom:6px}
+.premiacao-auditoria-faixas-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px 10px}
+.premiacao-auditoria-faixas-grid dt{font-weight:700;color:var(--mata)}
+.premiacao-auditoria-faixas-grid dd{margin:0;color:var(--tinta)}
+.premiacao-auditoria-faixas-form{display:grid;gap:8px;margin-top:8px;padding-top:8px;border-top:1px solid var(--linha)}
+.premiacao-auditoria-faixas-form label{margin:0;text-transform:none;letter-spacing:0}
+.premiacao-auditoria-faixas-form input{display:block;margin-top:4px}
 .premiacao-auditoria-campos{display:grid;grid-template-columns:minmax(118px,.25fr) minmax(0,1fr);align-items:start;gap:8px 12px;margin-top:8px}
 .premiacao-auditoria-campos label{margin:0}
 .premiacao-auditoria-campos :is(select,textarea,input){display:block;width:100%;min-width:0;margin-top:4px}
@@ -795,6 +803,10 @@ th.td-num{text-align:right}
 .premiacao-perguntas-editor label:first-child{grid-column:1/-1}
 .premiacao-auditoria-dialogo{width:100%;max-height:100dvh;margin:auto auto 0;border-radius:14px 14px 0 0}
 .premiacao-auditoria-dialogo-topo,.premiacao-auditoria-dialogo-corpo,.premiacao-auditoria-dialogo-rodape{padding-left:12px;padding-right:12px}
+.premiacao-auditoria-faixas dl{grid-template-columns:1fr;gap:3px}
+.premiacao-auditoria-faixas dl>div{display:grid;grid-template-columns:56px 1fr;gap:4px}
+.premiacao-auditoria-faixas-form .premiacao-auditoria-faixas-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.premiacao-auditoria-faixas-form .premiacao-auditoria-faixas-grid>div{grid-column:1/-1}
 }
 @media(max-width:380px){.premiacao-regra-campos{grid-template-columns:1fr}.premiacao-regra-campos label>span{min-height:0}}
 
@@ -811,7 +823,7 @@ th.td-num{text-align:right}
 <script src="/js/modulos/agendamentos.js?v=2.8.68-homolog-security"></script>
 <script src="/js/modulos/sinistros.js?v=2.8.68-homolog-security"></script>
 <script src="/js/modulos/contestacoes.js?v=2.8.68-homolog-security"></script>
-<script src="/js/modulos/premiacao.js?v=2.8.89-homolog-auditoria"></script>
+<script src="/js/modulos/premiacao.js?v=2.8.90-homolog-auditoria"></script>
 <script src="/js/modulos/fechamento-rh.js?v=2.8.68-homolog-security"></script>
 <script src="/js/modulos/importacao.js?v=2.8.72-homolog-despesas"></script>
 <script src="/js/modulos/cargas-motorista.js?v=2.8.68-homolog-security"></script>
@@ -819,7 +831,7 @@ th.td-num{text-align:right}
 <script src="/js/modulos/indicadores-resultado.js?v=2.8.87-homolog-premiacao"></script>
 <script src="/js/modulos/indicadores-km.js?v=2.8.87-homolog-premiacao"></script>
 <script src="/js/modulos/cadastros.js?v=2.8.74-homolog-metas-despesas"></script>
-<script src="/app.js?v=2.8.89-homolog-auditoria"></script>
+<script src="/app.js?v=2.8.90-homolog-auditoria"></script>
 </body>
 </html>
 
