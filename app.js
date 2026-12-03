@@ -84,7 +84,7 @@ const CONFIG = {
     TIMEOUT_MS: 90000,
     RETRY_DELAYS_MS: [0, 10000, 30000, 120000],
     MAX_TENTATIVAS: 4,
-    VERSAO: '2.8.94-homolog-indicadores'
+    VERSAO: '2.8.95-homolog-filtros'
 };
 // A versão exibida no login e no título do navegador vem sempre do CONFIG.
 document.title = `Logística Bocchi — Portal do Motorista e ADM Logística (${CONFIG.VERSAO})`;
@@ -367,9 +367,15 @@ const ApiService = {
         }
         // Decisões, disponibilidade, RH e permissões sempre voltam ao servidor.
         const rota = caminho.split('?')[0];
-        const modulo = rota === '/cargas/me' && !new URLSearchParams(caminho.split('?')[1]).has('modo') ? 'cargas' : rota === '/premiacao/me' ? 'premiacao' : rota === '/configuracoes' ? 'configuracoes' : null;
+        const params = new URLSearchParams(caminho.split('?')[1]);
+        const modo = params.get('modo');
+        const indicador = (rota === '/cargas/me' && modo === 'indicadores') ||
+            (rota === '/admin/despesas/indicador' && modo === 'painel') ||
+            (rota === '/admin/indicadores/km' && !params.has('modo'));
+        const modulo = indicador ? 'indicadores' : rota === '/cargas/me' && !params.has('modo') ? 'cargas' :
+            rota === '/premiacao/me' ? 'premiacao' : rota === '/configuracoes' ? 'configuracoes' : null;
         const ttl = modulo === 'configuracoes' ? 15000 : modulo ? 120000 : 0;
-        const privada = rota === '/cargas/me' || modulo === 'premiacao';
+        const privada = indicador || rota === '/cargas/me' || modulo === 'premiacao';
         const conferirSessao = () => {
             if (!privada) return;
             if (!mesmaSessaoToken(token,_token)) throw new Error('Sessão alterada durante a consulta.');

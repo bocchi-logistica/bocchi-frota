@@ -40,10 +40,10 @@ function FiltroMultiploIndicadores({ nome, selecionados, mudar, opcoes }) {
     const [busca, setBusca] = React.useState('');
     const normalizar = texto => texto.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const termo = normalizar(busca.trim());
-    const opcoesPlaca = nome === 'Placa' ? [...opcoes,
-        ...selecionados.filter(id=>!opcoes.some(([chave])=>chave===id)).map(id=>[id,nomePlacaDespesa(id==='sem'?'':id)])] : opcoes;
-    const visiveis = opcoesPlaca.filter(([,rotulo]) => normalizar(String(rotulo)).includes(termo));
-    const unico = opcoesPlaca.find(([id])=>id===selecionados[0])?.[1] ?? selecionados[0];
+    const opcoesDisponiveis = [...opcoes,...selecionados.filter(id=>!opcoes.some(([chave])=>chave===id))
+        .map(id=>[id,nome==='Placa' && id==='sem' ? nomePlacaDespesa('') : id])];
+    const visiveis = opcoesDisponiveis.filter(([,rotulo]) => normalizar(String(rotulo)).includes(termo));
+    const unico = opcoesDisponiveis.find(([id])=>id===selecionados[0])?.[1] ?? selecionados[0];
     const resumo = !selecionados.length ? 'Todos' : selecionados.length === 1 ? unico : selecionados.length+' selecionados';
     React.useEffect(()=>{
         if (!aberto) return;
@@ -65,7 +65,7 @@ function FiltroMultiploIndicadores({ nome, selecionados, mudar, opcoes }) {
             }},
             h('summary',{'aria-label':nome+': '+resumo},h('span',null,resumo),h('span',{'aria-hidden':true},'⌄')),
             h('div',{className:'ind-seletor-painel'},
-                opcoesPlaca.length>8 && h('input',{type:'search','aria-label':'Buscar em '+nome,placeholder:'Buscar…',
+                opcoesDisponiveis.length>8 && h('input',{type:'search','aria-label':'Buscar em '+nome,placeholder:'Buscar…',
                     value:busca,onChange:e=>setBusca(e.target.value)}),
                 h('button',{type:'button',className:'btn btn-s btn-sm',disabled:!selecionados.length,
                     onClick:()=>mudar([])},'Selecionar todos'),
@@ -88,39 +88,132 @@ function botaoPlacaIndicadores(filtro, placa, rotulo = placa) {
     return React.createElement('button',{...acaoFiltroPlaca(filtro,placa,rotulo),className:'ind-placa-botao'},rotulo);
 }
 
+const FILTROS_INDICADORES_INICIAIS = {placa:[],motorista:[],tipo:[],anoFabricacao:[],situacao:[],categoria:[]};
+const SITUACOES_VEICULO_INDICADORES = [['ativo','Ativo'],['inativo','Inativo'],['sem','Sem situação cadastrada']];
+const placaIndicador = linha => linha.placa || 'sem';
+const tipoVeiculoIndicador = linha => String(linha.tipoId ?? 'sem');
+const anoVeiculoIndicador = linha => String(linha.anoFabricacao ?? 'sem');
+const situacaoVeiculoIndicador = linha => linha.ativo==null ? 'sem' : linha.ativo ? 'ativo' : 'inativo';
+const selecionaIndicador = (selecao,valor) => !selecao.length || selecao.includes(valor);
+
+function veiculoNosFiltrosIndicadores(linha, filtros) {
+    return selecionaIndicador(filtros.placa,placaIndicador(linha)) &&
+        selecionaIndicador(filtros.tipo,tipoVeiculoIndicador(linha)) &&
+        selecionaIndicador(filtros.anoFabricacao,anoVeiculoIndicador(linha)) &&
+        selecionaIndicador(filtros.situacao,situacaoVeiculoIndicador(linha));
+}
+
+function BarraFiltrosIndicadores({inicio,fim,setInicio,setFim,filtros,mudar,opcoes,limpar,atualizar,
+    incluirCategoria,periodoValido,atualizando}) {
+    const h = React.createElement;
+    const seletor = (nome,campo,pares) =>
+        h(FiltroMultiploIndicadores,{key:campo,nome,selecionados:filtros[campo],mudar:v=>mudar(campo,v),opcoes:pares});
+    const avancados = [
+        ['Tipo de veículo','tipo',opcoes.tipos],
+        ['Ano de fabricação','anoFabricacao',opcoes.anos],
+        ['Situação do veículo','situacao',SITUACOES_VEICULO_INDICADORES],
+        ...(incluirCategoria ? [['Categoria de despesa','categoria',opcoes.categorias]] : [])
+    ];
+    const aplicados = avancados.filter(([,campo])=>filtros[campo].length).length;
+    return h('div',{className:'card ind-filtros-card'},
+        h('div',{className:'ind-filtros-principais'},
+            h('label',null,'Competência inicial',h('input',{type:'month',value:inicio,onChange:e=>setInicio(e.target.value)})),
+            h('label',null,'Competência final',h('input',{type:'month',value:fim,onChange:e=>setFim(e.target.value)})),
+            seletor('Placa','placa',opcoes.placas),
+            seletor('Motorista','motorista',opcoes.motoristas)),
+        h('details',{className:'ind-filtros-avancados'},
+            h('summary',null,h('span',null,'Mais filtros'),
+                aplicados>0 && h('span',{className:'ind-filtros-contagem'},aplicados===1?'1 aplicado':aplicados+' aplicados'),
+                h('span',{className:'ind-filtros-seta','aria-hidden':true},'⌄')),
+            h('div',{className:'ind-filtros-extras'},avancados.map(([nome,campo,pares])=>seletor(nome,campo,pares)))),
+        h('div',{className:'ind-acoes'},
+            h('button',{type:'button',className:'btn btn-s btn-sm',onClick:limpar},'Limpar filtros'),
+            h('button',{type:'button',className:'btn btn-p btn-sm',disabled:!periodoValido||atualizando,
+                onClick:atualizar},'Atualizar dados')));
+}
+
+function opcoesFiltrosIndicadores(leituras, pagina) {
+    const faturamento = leituras.faturamento?.dados?.linhas || [];
+    const despesas = leituras.despesas?.dados?.linhas || [];
+    const km = leituras.km?.dados;
+    const veiculos = [...faturamento,...despesas,...(km?.veiculos || [])];
+    const motoristas = [
+        ...faturamento.flatMap(l=>l.motoristas || []),
+        ...despesas.map(l=>({id:l.motoristaId,nome:l.motorista})),
+        ...(km?.linhas || []).flatMap(l=>l.motoristas?.length ? l.motoristas : [{id:'sem',nome:'Sem motorista identificado'}])
+    ];
+    const ordenar = pares => [...new Map(pares)].sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'pt-BR'));
+    const custosGerais = ['despesas','resultado'].includes(pagina) && despesas.some(l=>!l.placa);
+    return {
+        placas:ordenar([...veiculos.filter(l=>l.placa).map(l=>[l.placa,l.placa]),
+            ...(custosGerais ? [['sem',nomePlacaDespesa('')]] : [])]),
+        motoristas:ordenar(motoristas.map(m=>[m.id,m.id==='sem'?'Sem motorista identificado':m.nome])),
+        tipos:ordenar(veiculos.map(l=>[tipoVeiculoIndicador(l),l.tipo || 'Não informado'])),
+        anos:ordenar(veiculos.map(l=>[anoVeiculoIndicador(l),l.anoFabricacao ?? 'Não informado'])),
+        categorias:ordenar(despesas.map(l=>[l.despesa,l.despesa]))
+    };
+}
+
 function IndicadoresFrotaPesada() {
     const h = React.createElement;
     const mesAtual = HOJE.slice(0, 7);
-    const [inicio, setInicio] = React.useState(mesAtual);
-    const [fim, setFim] = React.useState(mesAtual);
-    const [ordemMes, setOrdemMes] = React.useState('desc');
-    const [paginaIndicador, setPaginaIndicador] = React.useState('faturamento');
-    const [motorista, setMotorista] = React.useState([]);
-    const [anoFabricacao, setAnoFabricacao] = React.useState([]);
-    const [detalhe, setDetalhe] = React.useState(null);
-    const [placa, setPlaca] = React.useState([]);
-    const [tipo, setTipo] = React.useState([]);
-    const [situacao, setSituacao] = React.useState([]);
-    const [resultado, setResultado] = React.useState(null);
-    const [revisao, setRevisao] = React.useState(0);
-    const chave = [inicio, fim, revisao].join('/');
-    const indice = mes => Number(mes.slice(0, 4)) * 12 + Number(mes.slice(5));
-    const periodoValido = inicio && fim && inicio <= fim && indice(fim) - indice(inicio) < 12;
+    const [inicio,setInicio] = React.useState(mesAtual);
+    const [fim,setFim] = React.useState(mesAtual);
+    const [ordemMes,setOrdemMes] = React.useState('desc');
+    const [paginaIndicador,setPaginaIndicador] = React.useState('faturamento');
+    const [filtros,setFiltros] = React.useState(FILTROS_INDICADORES_INICIAIS);
+    const [detalhe,setDetalhe] = React.useState(null);
+    const [leituras,setLeituras] = React.useState({});
+    const [revisao,setRevisao] = React.useState(0);
+    const indice = mes=>Number(mes.slice(0,4))*12+Number(mes.slice(5));
+    const mesValido = mes=>/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(mes) && mes<'9999-12';
+    const periodoValido = mesValido(inicio) && mesValido(fim) && inicio<=fim && indice(fim)-indice(inicio)<12;
+    const chave = [inicio,fim,revisao].join('/');
+    const fontes = paginaIndicador==='resultado' ? ['faturamento','despesas'] : [paginaIndicador];
+    const atual = fonte => leituras[fonte]?.chave===chave ? leituras[fonte] : null;
 
-    React.useEffect(() => {
-        if (!periodoValido || paginaIndicador !== 'faturamento') return;
+    function atualizar() {
+        ApiService.limparCache();
+        setRevisao(v=>v+1);
+    }
+
+    useAtualizacaoPortal(MODULOS_ATUALIZAM_INDICADORES,()=>setRevisao(v=>v+1));
+    React.useEffect(()=>{
+        if (!periodoValido) return;
         let ativo = true;
-        const params = new URLSearchParams({ modo: 'indicadores', competencia: inicio, ateCompetencia: fim });
-        ApiService._req('GET', '/cargas/me?' + params).then(dados => {
-            if (ativo) setResultado({ chave, linhas: dados.linhas });
-        }).catch(erro => {
-            if (ativo) setResultado({ chave, erro: erro.message });
-        });
-        return () => { ativo = false; };
-    }, [chave, periodoValido, paginaIndicador]);
+        const periodo = {competencia:inicio,ateCompetencia:fim};
+        const rotas = {
+            faturamento:'/cargas/me?'+new URLSearchParams({modo:'indicadores',...periodo}),
+            despesas:'/admin/despesas/indicador?'+new URLSearchParams({modo:'painel',...periodo}),
+            km:'/admin/indicadores/km?'+new URLSearchParams(periodo)
+        };
+        function guardar(fonte, resposta) {
+            if (ativo) setLeituras(anteriores=>({...anteriores,[fonte]:{chave,...resposta}}));
+        }
+        for (const fonte of fontes) {
+            ApiService._req('GET',rotas[fonte]).then(dados=>guardar(fonte,{dados}))
+                .catch(erro=>guardar(fonte,{erro:erro.message}));
+        }
+        return ()=>{ativo=false;};
+    },[chave,paginaIndicador,periodoValido]);
 
-    const atual = resultado?.chave === chave ? resultado : null;
-    const base = atual?.linhas || [];
+    const mudar = (campo,valores) => setFiltros(f=>({...f,[campo]:valores}));
+    const filtroPlaca = {placas:filtros.placa,alternar:p=>setFiltros(f=>({...f,
+        placa:f.placa.includes(p)?f.placa.filter(id=>id!==p):[...f.placa,p]}))};
+    const motorista = filtros.motorista;
+    const faturamento = atual('faturamento');
+    const base = faturamento?.dados?.linhas || [];
+    const barraFiltros = h(BarraFiltrosIndicadores,{
+        inicio,fim,setInicio,setFim,filtros,mudar,opcoes:opcoesFiltrosIndicadores(leituras,paginaIndicador),
+        limpar:()=>{
+            setInicio(mesAtual);
+            setFim(mesAtual);
+            setFiltros(f=>({...FILTROS_INDICADORES_INICIAIS,categoria:paginaIndicador==='despesas'?[]:f.categoria}));
+        },
+        atualizar,incluirCategoria:paginaIndicador==='despesas',periodoValido,
+        atualizando:fontes.some(fonte=>!atual(fonte))
+    });
+    const entradaPainel = {inicio,fim,filtros,filtroPlaca,barraFiltros,periodoValido,atualizar};
     const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format;
     const numero = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format;
     const mesTexto = mes => mes.slice(5) + '/' + mes.slice(0, 4);
@@ -128,9 +221,6 @@ function IndicadoresFrotaPesada() {
     const estado = linha => linha.meta === null ? 'sem' : centavos(linha.faturamento) >= centavos(linha.meta) ? 'dentro' : 'fora';
     const rotulos = { dentro: 'Dentro da meta', fora: 'Fora da meta', sem: 'Sem meta válida' };
     const cores = { dentro: '#218454', fora: '#bd4237', sem: '#65747b' };
-    const unicos = campo => [...new Set(base.map(linha => linha[campo]))].sort((a,b) => a.localeCompare(b,'pt-BR'));
-    const motoristas = [...new Map(base.flatMap(l => (l.motoristas || []).map(m => [m.id,m.nome])))]
-        .sort((a,b) => a[1].localeCompare(b[1],'pt-BR'));
     const soma = (itens, campo) => itens.reduce((total, item) => total + item[campo], 0);
     const porMotorista = base.flatMap(linha => {
         if (!motorista.length) return [linha];
@@ -138,10 +228,7 @@ function IndicadoresFrotaPesada() {
         return grupo.length ? [{...linha,faturamento:soma(grupo,'faturamento'),peso:soma(grupo,'peso'),
             cargas:soma(grupo,'cargas'),motoristas:grupo}] : [];
     });
-    const linhas = porMotorista.filter(linha =>
-        (!anoFabricacao.length || anoFabricacao.includes(String(linha.anoFabricacao || 'sem'))) &&
-        (!placa.length || placa.includes(linha.placa)) && (!tipo.length || tipo.includes(linha.tipo)) &&
-        (!situacao.length || situacao.includes(estado(linha))));
+    const linhas = porMotorista.filter(linha=>veiculoNosFiltrosIndicadores(linha,filtros));
     const agrupar = campo => {
         const grupos = new Map();
         for (const linha of linhas) {
@@ -158,10 +245,6 @@ function IndicadoresFrotaPesada() {
     const linhasPorMes = [...linhas].sort((a,b) => ordemMes === 'asc' ? a.mes.localeCompare(b.mes) : b.mes.localeCompare(a.mes));
     const naMeta = linhas.filter(linha => estado(linha) === 'dentro').length;
     const comMeta = linhas.filter(linha => linha.meta !== null).length;
-    const select = (nome, selecionados, mudar, opcoes) =>
-        h(FiltroMultiploIndicadores,{nome,selecionados,mudar,opcoes});
-    const filtroPlaca = {placas:placa,mudar:setPlaca,
-        alternar:p=>setPlaca(v=>v.includes(p)?v.filter(id=>id!==p):[...v,p])};
     const card = (titulo, valor, detalhe, destaque) => h('div',{key:titulo,className:'card ind-kpi' + (destaque?' ind-destaque':'')},
         h('small',{className:'ind-kpi-titulo'},titulo),h('strong',{className:'ind-valor num'},valor),
         h('small',null,detalhe));
@@ -260,20 +343,21 @@ function IndicadoresFrotaPesada() {
     const navegacao = h('nav',{className:'subtabs','aria-label':'Indicadores da frota pesada'},paginas.map(([id,nome]) =>
         h('button',{key:id,type:'button',className:'subtab'+(paginaIndicador===id?' on':''),'aria-pressed':paginaIndicador===id,
             onClick:()=>{
-                if(id!==paginaIndicador && placa.includes('sem')) setPlaca(v=>v.filter(p=>p!=='sem'));
+                if(id!==paginaIndicador && filtros.placa.includes('sem')) mudar('placa',filtros.placa.filter(p=>p!=='sem'));
                 setPaginaIndicador(id);
                 setDetalhe(null);
             }},nome)));
     if (detalhe) return h('section',{className:'ind-conteudo'},estilo,navegacao,
         h(DetalheIndicadoresFrota,{linha:detalhe,motorista,revisao,onVoltar:()=>setDetalhe(null)}));
     if (paginaIndicador === 'despesas') {
-        return h('section', {className:'ind-conteudo'}, estilo, navegacao, h(IndicadorDespesas,{filtroPlaca}));
+        return h('section', {className:'ind-conteudo'}, estilo, navegacao, h(IndicadorDespesas,{...entradaPainel,atual:atual('despesas')}));
     }
     if (paginaIndicador === 'resultado') {
-        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorResultadoFrota,{filtroPlaca}));
+        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorResultadoFrota,{...entradaPainel,
+            receita:atual('faturamento'),despesas:atual('despesas'),revisao}));
     }
     if (paginaIndicador === 'km') {
-        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorKmConsumo,{filtroPlaca}));
+        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorKmConsumo,{...entradaPainel,atual:atual('km')}));
     }
 
     function grafico(titulo, itens, campo, formato, porPlaca = false) {
@@ -298,27 +382,11 @@ function IndicadoresFrotaPesada() {
             h('div',null,h('h2',null,'Faturamento da frota pesada'),
                 h('p',null,'Receita, volume transportado e metas do período selecionado.')),
             h('span',{className:'ind-periodo'},periodoValido ? mesTexto(inicio)+' — '+mesTexto(fim) : 'Período a definir')),
-        h('div',{className:'card ind-filtros-card'},
-            h('div',{className:'ind-filtros-principais'},
-                h('label',null,'Competência inicial',h('input',{type:'month',value:inicio,onChange:e=>setInicio(e.target.value)})),
-                h('label',null,'Competência final',h('input',{type:'month',value:fim,onChange:e=>setFim(e.target.value)})),
-                select('Placa',placa,setPlaca,unicos('placa').map(v=>[v,v])),
-                select('Motorista',motorista,setMotorista,motoristas)),
-            h('details',{className:'ind-filtros-avancados'},
-                h('summary',null,h('span',null,'Mais filtros'),
-                    [anoFabricacao,tipo,situacao].filter(valores=>valores.length).length>0 && h('span',{className:'ind-filtros-contagem'},[anoFabricacao,tipo,situacao].filter(valores=>valores.length).length+' aplicados'),
-                    h('span',{className:'ind-filtros-seta','aria-hidden':true},'⌄')),
-                h('div',{className:'ind-filtros-extras'},
-                    select('Ano de fabricação',anoFabricacao,setAnoFabricacao,[...new Set(base.map(l=>String(l.anoFabricacao || 'sem')))].sort().map(v=>[v,v==='sem'?'Não informado':v])),
-                    select('Tipo de veículo',tipo,setTipo,unicos('tipo').map(v=>[v,v])),
-                    select('Situação',situacao,setSituacao,Object.entries(rotulos)))),
-            h('div',{className:'ind-acoes'},
-                h('button',{type:'button',className:'btn btn-s btn-sm',onClick:()=>{setInicio(mesAtual);setFim(mesAtual);setPlaca([]);setTipo([]);setSituacao([]);setMotorista([]);setAnoFabricacao([]);}},'Limpar filtros'),
-                h('button',{type:'button',className:'btn btn-p btn-sm',disabled:!periodoValido||!atual,onClick:()=>{ApiService.limparCache();setRevisao(v=>v+1);}},'Atualizar dados'))),
+        barraFiltros,
         !periodoValido && h('p',{className:'aviso-box'},'Selecione um intervalo válido de até 12 competências.'),
-        periodoValido && !atual && h('p',{role:'status'},'Carregando indicadores…'),
-        atual?.erro && h('p',{className:'aviso-box',role:'alert'},atual.erro),
-        atual?.linhas && h(React.Fragment,null,
+        periodoValido && !faturamento && h('p',{role:'status'},'Carregando indicadores…'),
+        faturamento?.erro && h('p',{className:'aviso-box',role:'alert'},faturamento.erro),
+        faturamento?.dados && h(React.Fragment,null,
             motorista.length > 0 && h('div',{className:'aviso-box'},'Exibindo as cargas dos motoristas selecionados no período, comparadas à meta mensal cadastrada para o tipo de veículo. A meta é integral, sem rateio pelo período trabalhado.'),
             h('div',{className:'ind-kpis'},
                 card('Faturamento total',moeda(soma(linhas,'faturamento')),placas.length+(placas.length===1?' placa com cargas':' placas com cargas'),true),
@@ -468,42 +536,15 @@ const moedaDespesa = new Intl.NumberFormat('pt-BR', {style:'currency',currency:'
 const competenciaDespesa = mes => mes.slice(5) + '/' + mes.slice(0,4);
 const nomePlacaDespesa = placa => placa || 'Geral / sem placa';
 
-function IndicadorDespesas({ filtroPlaca }) {
+function IndicadorDespesas({ filtros,filtroPlaca,barraFiltros,periodoValido:valido,atual }) {
     const h = React.createElement;
-    const hoje = HOJE.slice(0,7);
-    const [inicio,setInicio] = React.useState(hoje.slice(0,4)+'-01');
-    const [fim,setFim] = React.useState(hoje);
-    const [despesa,setDespesa] = React.useState([]);
-    const {placas:placa,mudar:setPlaca} = filtroPlaca;
-    const [anoFab,setAnoFab] = React.useState([]);
-    const [motorista,setMotorista] = React.useState([]);
-    const [tipo,setTipo] = React.useState([]);
+    const {categoria:despesa,motorista} = filtros;
     const [detalhe,setDetalhe] = React.useState(null);
     const [ordem,setOrdem] = React.useState('desc');
-    const [revisao,setRevisao] = React.useState(0);
-    const [resultado,setResultado] = React.useState(null);
-    const indice = mes => Number(mes.slice(0,4))*12+Number(mes.slice(5));
-    const valido = inicio && fim && inicio <= fim && indice(fim)-indice(inicio) < 12;
-    const chave = [inicio,fim,revisao].join('/');
-    React.useEffect(() => {
-        if (!valido) return;
-        let ativo = true;
-        const query = new URLSearchParams({modo:'painel',competencia:inicio,ateCompetencia:fim});
-        ApiService._req('GET','/admin/despesas/indicador?'+query)
-            .then(dados=>{if(ativo)setResultado({chave,dados});})
-            .catch(e=>{if(ativo)setResultado({chave,erro:e.message});});
-        return ()=>{ativo=false;};
-    },[chave,valido,inicio,fim]);
-
-    const atual = resultado?.chave===chave ? resultado : null;
     const base = atual?.dados?.linhas || [];
     const metas = new Map((atual?.dados?.metas || []).map(m=>[m.tipoId,m]));
-    const anoDe = l=>String(l.anoFabricacao ?? 'sem');
-    const tipoDe = l=>String(l.tipoId ?? 'sem');
-    const chavePlaca = l=>l.placa || 'sem';
-    const contexto = base.filter(l=>(!placa.length || placa.includes(chavePlaca(l))) &&
-        (!anoFab.length || anoFab.includes(anoDe(l))) && (!motorista.length || motorista.includes(l.motoristaId)) &&
-        (!tipo.length || tipo.includes(tipoDe(l))));
+    const contexto = base.filter(l=>veiculoNosFiltrosIndicadores(l,filtros) &&
+        selecionaIndicador(motorista,l.motoristaId));
     const linhas = despesa.length ? contexto.filter(l=>despesa.includes(l.despesa)) : contexto;
     const soma = itens => itens.reduce((v,l)=>v+l.valor,0);
     const total = soma(linhas);
@@ -513,9 +554,6 @@ function IndicadorDespesas({ filtroPlaca }) {
     }).format;
     const participacao = valor => Math.round(Math.abs(totalContexto)*100) > 0
         ? percentual(valor/totalContexto) : '—';
-    const distintos = (chave,rotulo=chave) => [...new Map(base.map(l=>[chave(l),rotulo(l)]))]
-        .sort((a,b)=>String(a[1]).localeCompare(String(b[1]),'pt-BR'));
-    const opcoes = (nome,selecionados,mudar,opcoes) => h(FiltroMultiploIndicadores,{nome,selecionados,mudar,opcoes});
     function agrupar(itens, chave) {
         const grupos = new Map();
         for (const linha of itens) {
@@ -597,13 +635,9 @@ function IndicadorDespesas({ filtroPlaca }) {
                             title:'Participação no total dos demais filtros'},participacao(l.valor))));
             })) : h('p',{className:'muted'},'Nenhum lançamento neste recorte.'));
     }
-    function limpar() {
-        setInicio(hoje.slice(0,4)+'-01');setFim(hoje);setDespesa([]);setPlaca([]);setAnoFab([]);setMotorista([]);setTipo([]);
-    }
     if (detalhe) return h(DetalheIndicadorDespesas,{linha:detalhe,despesa,motorista,onVoltar:()=>setDetalhe(null)});
     const linhasOrdenadas = [...placasMes].sort((a,b)=>(ordem==='asc'?1:-1)*a.mes.localeCompare(b.mes) ||
         a.placa.localeCompare(b.placa));
-    const filtrosAvancados = [despesa,anoFab,tipo].filter(valores=>valores.length).length;
     return h(React.Fragment,null,
         h('style',null,`
             .ind-despesas-kpis{grid-template-columns:repeat(4,minmax(0,1fr))}
@@ -620,24 +654,7 @@ function IndicadorDespesas({ filtroPlaca }) {
                 .ind-despesa-percentual{min-width:0}
             }`),
         h('header',{className:'ind-cabecalho'},h('h2',null,'Despesas da frota')),
-        h('div',{className:'card ind-filtros-card'},
-            h('div',{className:'ind-filtros-principais'},
-                h('label',null,'Competência inicial',h('input',{type:'month',value:inicio,onChange:e=>setInicio(e.target.value)})),
-                h('label',null,'Competência final',h('input',{type:'month',value:fim,onChange:e=>setFim(e.target.value)})),
-                opcoes('Placa',placa,setPlaca,distintos(chavePlaca,l=>nomePlacaDespesa(l.placa))),
-                opcoes('Motorista',motorista,setMotorista,distintos(l=>l.motoristaId,l=>l.motorista))),
-            h('details',{className:'ind-filtros-avancados'},
-                h('summary',null,h('span',null,'Mais filtros'),
-                    filtrosAvancados>0 && h('span',{className:'ind-filtros-contagem'},
-                        filtrosAvancados===1?'1 aplicado':filtrosAvancados+' aplicados'),
-                    h('span',{className:'ind-filtros-seta','aria-hidden':true},'⌄')),
-                h('div',{className:'ind-filtros-extras'},
-                    opcoes('Categoria de despesa',despesa,setDespesa,distintos(l=>l.despesa)),
-                    opcoes('Ano de fabricação',anoFab,setAnoFab,distintos(anoDe,l=>l.anoFabricacao ?? 'Não informado')),
-                    opcoes('Tipo de veículo',tipo,setTipo,distintos(tipoDe,l=>l.tipo || 'Não informado')))),
-            h('div',{className:'ind-acoes'},
-                h('button',{className:'btn btn-s btn-sm',type:'button',onClick:limpar},'Limpar filtros'),
-                h('button',{className:'btn btn-p btn-sm',type:'button',disabled:!valido || !atual,onClick:()=>setRevisao(r=>r+1)},'Atualizar dados'))),
+        barraFiltros,
         !valido && h('p',{role:'alert'},'Selecione um intervalo válido de até 12 competências.'),
         valido && !atual && h('p',{role:'status'},'Carregando despesas…'),
         atual?.erro && h('p',{role:'alert',className:'erro-box'},atual.erro),
@@ -671,7 +688,7 @@ function IndicadorDespesas({ filtroPlaca }) {
                         ['Placa','Tipo','Ano fab.','Lançamentos','Despesa total','Meta','Situação','Ações']
                             .map(t=>h('th',{key:t,scope:'col'},t)))),
                         h('tbody',null,linhasOrdenadas.map(l=>h('tr',{key:l.placa+'/'+l.mes},
-                            ...[competenciaDespesa(l.mes),botaoPlacaIndicadores(filtroPlaca,chavePlaca(l),nomePlacaDespesa(l.placa)),l.tipo||'—',l.anoFabricacao??'—',l.quantidade,
+                            ...[competenciaDespesa(l.mes),botaoPlacaIndicadores(filtroPlaca,placaIndicador(l),nomePlacaDespesa(l.placa)),l.tipo||'—',l.anoFabricacao??'—',l.quantidade,
                                 moedaDespesa(l.valor),l.meta===null?'—':moedaDespesa(l.meta)].map((v,i)=>h('td',{key:i},v)),
                             h('td',{style:{color:cor(l),fontWeight:700}},l.meta===null?'Sem meta':situacao(l)?'Dentro da meta':'Fora da meta'),
                             h('td',null,h('button',{className:'btn btn-s btn-sm',type:'button',onClick:()=>setDetalhe(l)},'Detalhar'))))))),

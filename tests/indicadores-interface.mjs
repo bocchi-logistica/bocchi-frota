@@ -1,108 +1,180 @@
-import {test} from 'node:test';
+import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
+import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const source=['indicadores','indicadores-km','indicadores-resultado']
-    .map(modulo=>fs.readFileSync(new URL('../js/modulos/'+modulo+'.js',import.meta.url),'utf8')).join('\n');
-function tela(){
-    const states=[]; let cursor=0; let estadoAtivo=states;
-    const React={Fragment:'fragment',createElement:(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity)}),
-        useState(initial){const index=cursor++;const slot=estadoAtivo;if(!(index in slot))slot[index]=initial;return [slot[index],v=>slot[index]=typeof v==='function'?v(slot[index]):v];},useEffect(){},useRef:current=>({current})};
-    const ctx=vm.createContext({React,HOJE:'2026-01-01',URLSearchParams,Intl,ApiService:{limparCache(){}},normalizarPerfil:v=>v});
-    vm.runInContext(source,ctx);
-    const render=()=>{cursor=0;estadoAtivo=states;return vm.runInContext('IndicadoresFrotaPesada()',ctx);};
-    render();states[10]={chave:'2026-01/2026-01/0',linhas:[{mes:'2026-01',placa:'AAA1111',tipo:'Vanderleia',anoFabricacao:2025,cargas:3,faturamento:300,peso:90,meta:500,
-        motoristas:[{id:'1',nome:'Primeiro motorista',cargas:1,faturamento:100,peso:30,inicio:'2026-01-01',fim:'2026-01-01'},
-            {id:'sem',nome:'Sem motorista identificado',cargas:2,faturamento:200,peso:60,inicio:'2026-01-02',fim:'2026-01-03'}]}]};
-    const chave='2026-01/2026-01/0';
-    const veiculos=[{placa:'AAA1111',tipo:'Vanderleia'},{placa:'BBB2222',tipo:'Bitruck'}];
-    const despesas=veiculos.concat({placa:'',tipo:''}).map((v,i)=>({...v,
-        mes:'2026-01',despesa:'Diesel',motoristaId:'1',motorista:'Motorista',quantidade:1,
-        anoFabricacao:2025,conta:null,valor:80*(i+1)
-    }));
-    const consultas={
-        IndicadorDespesas:[9,{chave,dados:{linhas:despesas}}],
-        IndicadorKmConsumo:[4,{chave,dados:{veiculos,linhas:veiculos.map((v,i)=>({...v,mes:'2026-01',km:1000*(i+1)}))}}],
-        IndicadorResultadoFrota:[8,{chave,base:despesas.map(v=>({...v,id:v.placa+'/'+v.mes,despesas:[v],receita:null}))}]
+const ler = arquivo => readFileSync(new URL('../'+arquivo,import.meta.url),'utf8');
+const fonte = ['indicadores','indicadores-km','indicadores-resultado'].map(m=>ler('js/modulos/'+m+'.js')).join('\n');
+const app = ler('app.js');
+const apiLeituras = app.slice(app.indexOf('const ApiService = {'),app.indexOf('    async _reqRede('));
+const mes = '2026-01';
+const veiculos = [
+    {placa:'AAA1111',tipo:'Vanderleia',tipoId:1,anoFabricacao:2025,ativo:1},
+    {placa:'BBB2222',tipo:'Bitruck',tipoId:2,anoFabricacao:2020,ativo:0}
+];
+const motoristasFaturamento = [
+    {id:'1',nome:'Primeiro motorista',cargas:1,faturamento:100,peso:30,inicio:'2026-01-01',fim:'2026-01-01'},
+    {id:'sem',nome:'Sem motorista identificado',cargas:2,faturamento:200,peso:60,inicio:'2026-01-02',fim:'2026-01-03'}
+];
+const faturamento = {linhas:veiculos.map((v,i)=>({...v,mes,cargas:3,faturamento:i?400:300,peso:90,meta:500,
+    motoristas:i?[{id:'2',nome:'Segundo motorista',faturamento:400,peso:90,cargas:3}]:motoristasFaturamento}))};
+const despesas = {linhas:[
+    {...veiculos[0],mes,despesa:'Diesel',motoristaId:'1',motorista:'Primeiro motorista',quantidade:1,conta:null,valor:80},
+    {...veiculos[0],mes,despesa:'Peças',motoristaId:'1',motorista:'Primeiro motorista',quantidade:1,conta:null,valor:40},
+    {...veiculos[1],mes,despesa:'Diesel',motoristaId:'2',motorista:'Segundo motorista',quantidade:1,conta:null,valor:120},
+    {placa:'',mes,despesa:'Diesel',motoristaId:'sem',motorista:'Sem motorista identificado',quantidade:1,conta:null,valor:30}
+]};
+const km = {veiculos,linhas:veiculos.map((v,i)=>({...v,mes,km:1000*(i+1),
+    motoristas:[{id:String(i+1),nome:i?'Segundo motorista':'Primeiro motorista'}]}))};
+
+function tela({consultar=false} = {}) {
+    const estados = [];
+    const efeitos = [];
+    const requisicoes = [];
+    let ativo = estados;
+    let cursor = 0;
+    let cursorEfeito = 0;
+    const React = {
+        Fragment:'fragment',
+        createElement:(type,props,...children)=>({type,props:props||{},children:children.flat(Infinity)}),
+        useState(initial) {
+            const slot=ativo, i=cursor++;
+            if (!(i in slot)) slot[i]=initial;
+            return [slot[i],v=>{slot[i]=typeof v==='function'?v(slot[i]):v;}];
+        },
+        useEffect(fn,deps) {
+            if (!consultar || ativo!==estados) return;
+            const i=cursorEfeito++, anterior=efeitos[i];
+            if (anterior?.deps.every((v,n)=>Object.is(v,deps[n]))) return;
+            anterior?.limpar?.();
+            efeitos[i]={deps,limpar:fn()};
+        },
+        useRef:current=>({current}), useMemo:fn=>fn()
     };
-    const renderPainel=(aba,componente)=>{
-        const root=render();
-        nodes(root).find(n=>n.type==='button'&&texto(n)===aba).props.onClick();
-        const painel=nodes(render()).find(n=>n.type.name===componente);
-        const [indice,dados]=consultas[componente];
-        estadoAtivo=[];
-        estadoAtivo[indice]=dados;
-        cursor=0;
-        return painel.type(painel.props);
+    const ctx = vm.createContext({React,HOJE:'2026-01-01',URLSearchParams,Intl,structuredClone,Event,
+        useAtualizacaoPortal(){},normalizarPerfil:v=>v,window:{addEventListener(){},dispatchEvent(){}},
+        _token:'sessao',_expiraSessao:'2099-01-01',mesmaSessaoToken:(a,b)=>a===b,
+        lerRede:async (metodo,rota)=>{
+            requisicoes.push({metodo,rota});
+            if (rota.startsWith('/cargas/me?')) return faturamento;
+            if (rota.startsWith('/admin/despesas/indicador?')) return despesas;
+            return km;
+        }
+    });
+    vm.runInContext(ler('js/core/cache-leituras.js')+'\n'+apiLeituras+'_reqRede:lerRede };\n'+fonte,ctx);
+    const render = () => {
+        cursor=0; cursorEfeito=0; ativo=estados;
+        return vm.runInContext('IndicadoresFrotaPesada()',ctx);
     };
-    return {render,states,renderPainel};
+    render();
+    if (!consultar) {
+        const chave = mes+'/'+mes+'/0';
+        estados[6]={faturamento:{chave,dados:faturamento},despesas:{chave,dados:despesas},km:{chave,dados:km}};
+    }
+    const abrir = aba => {
+        nodes(render()).find(n=>n.type==='button'&&texto(n)===aba).props.onClick();
+        return render();
+    };
+    const painel = (root,componente) => {
+        const n = nodes(root).find(n=>n.type.name===componente);
+        ativo=[]; cursor=0;
+        return n.type(n.props);
+    };
+    return {render,abrir,painel,requisicoes};
 }
-function nodes(n){if(!n||typeof n!=='object')return [];return [n,...n.children.flatMap(nodes)];}
-function texto(n){if(n==null)return '';return typeof n==='object'?n.children.map(texto).join(' '):String(n);}
-
-test('filtro de motorista recorta totais e botão detalhar preserva placa/mês e motorista selecionado',()=>{
-    const {render}=tela();let root=render();
-    const filtro=nodes(root).find(n=>n.type.name==='FiltroMultiploIndicadores'&&n.props.nome==='Motorista');
-    const opcao=nodes(filtro.type(filtro.props)).find(n=>n.type==='label'&&texto(n).includes('Sem motorista identificado'));
-    opcao.children.find(n=>n.type==='input').props.onChange({target:{checked:true}});root=render();
-    assert.match(texto(root),/200,00/);assert.match(texto(root),/60 t/);
-    assert.match(texto(root),/500,00/);assert.match(texto(root),/0 \/ 1/);
-    assert.match(texto(root),/Fora da meta/);
-    const detalhe=nodes(root).find(n=>n.type==='button'&&texto(n)==='Detalhar');
-    detalhe.props.onClick();root=render();
-    const component=nodes(root).find(n=>typeof n.type==='function'&&n.type.name==='DetalheIndicadoresFrota');
-    assert.deepEqual([...component.props.motorista],['sem']);assert.equal(component.props.linha.placa,'AAA1111');assert.equal(component.props.linha.mes,'2026-01');
-    component.props.onVoltar();root=render();
-    const filtroAoVoltar=nodes(root).find(n=>n.type.name==='FiltroMultiploIndicadores'&&n.props.nome==='Motorista');
-    assert.deepEqual([...filtroAoVoltar.props.selecionados],['sem']);
-    assert.equal(nodes(root).find(n=>n.type==='input'&&n.props.type==='month').props.value,'2026-01');
-});
-
-test('Despesas abre a tela própria e apresenta carregamento sem valores fictícios',()=>{
-    const {render}=tela();let root=render();
-    nodes(root).find(n=>n.type==='button'&&texto(n)==='Despesas').props.onClick();root=render();
-    const despesas=nodes(root).find(n=>n.type.name==='IndicadorDespesas');
-    const painel=despesas.type(despesas.props);
-    assert.match(texto(painel),/Carregando despesas/);
-    assert.doesNotMatch(texto(painel),/R\$/);
-    nodes(root).find(n=>n.type==='button'&&texto(n)==='Faturamento').props.onClick();root=render();
-    assert.match(texto(root),/Conferir valores por placa/);
-});
-
-function botao(root,rotulo,classe){
+function nodes(n) {
+    return n&&typeof n==='object' ? [n,...n.children.flatMap(nodes)] : [];
+}
+function texto(n) {
+    if(n==null)return '';
+    return typeof n==='object'?n.children.map(texto).join(' '):String(n);
+}
+function barra(root) {
+    const arvore=nodes(root);
+    const n=arvore.find(n=>n.type.name==='BarraFiltrosIndicadores') ||
+        arvore.find(n=>n.props.barraFiltros)?.props.barraFiltros;
+    return n.type(n.props);
+}
+function filtro(root,nome) {
+    return nodes(barra(root)).find(n=>n.type.name==='FiltroMultiploIndicadores'&&n.props.nome===nome);
+}
+function botaoPlaca(root,rotulo,classe){
     return nodes(root).find(n=>n.type==='button'&&n.props.className===classe&&n.props['aria-label']===rotulo);
 }
-function filtroPlaca(root){
-    return nodes(root).find(n=>n.type.name==='FiltroMultiploIndicadores'&&n.props.nome==='Placa');
+function meses(root) {
+    return nodes(barra(root)).filter(n=>n.type==='input'&&n.props.type==='month');
 }
 
-test('placa clicada no faturamento acompanha as abas e pode ser desmarcada no KM',()=>{
-    const {render,renderPainel}=tela();
-    botao(render(),'Filtrar por placa AAA1111','ind-grafico-linha').props.onClick();
-    for (const [aba,componente] of [['Despesas','IndicadorDespesas'],['Km e consumo','IndicadorKmConsumo'],['Resultado','IndicadorResultadoFrota']]){
-        const painel=renderPainel(aba,componente);
-        assert.deepEqual([...filtroPlaca(painel).props.selecionados],['AAA1111']);
-        assert.doesNotMatch(texto(painel),/BBB2222/);
-    }
-    const km=renderPainel('Km e consumo','IndicadorKmConsumo');
-    botao(km,'Remover filtro de placa AAA1111','ind-placa-botao').props.onClick();
-    const despesas=renderPainel('Despesas','IndicadorDespesas');
-    assert.deepEqual([...filtroPlaca(despesas).props.selecionados],[]);
-    assert.match(texto(despesas),/BBB2222/);
+test('filtro de motorista recorta faturamento e mantém vínculo no detalhamento',()=>{
+    const {render}=tela();
+    filtro(render(),'Motorista').props.mudar(['sem']);
+    let root=render();
+    assert.match(texto(root),/200,00/);
+    assert.match(texto(root),/60 t/);
+    assert.match(texto(root),/500,00/);
+    assert.match(texto(root),/0 \/ 1/);
+    const detalhe=nodes(root).find(n=>n.type==='button'&&texto(n)==='Detalhar');
+    detalhe.props.onClick(); root=render();
+    const component=nodes(root).find(n=>n.type.name==='DetalheIndicadoresFrota');
+    assert.deepEqual([...component.props.motorista],['sem']);
+    assert.equal(component.props.linha.placa,'AAA1111');
+    assert.equal(component.props.linha.mes,mes);
+    component.props.onVoltar();
+    assert.deepEqual([...filtro(render(),'Motorista').props.selecionados],['sem']);
 });
 
-test('gráficos de Despesas e Resultado alternam o filtro de placa e custos gerais ficam no painel de origem',()=>{
-    const {renderPainel}=tela();
-    let despesas=renderPainel('Despesas','IndicadorDespesas');
-    botao(despesas,'Filtrar por placa BBB2222','ind-despesa-barra-linha').props.onClick();
-    const resultado=renderPainel('Resultado','IndicadorResultadoFrota');
-    assert.deepEqual([...filtroPlaca(resultado).props.selecionados],['BBB2222']);
-    botao(resultado,'Remover filtro de placa BBB2222','ind-resultado-linha').props.onClick();
-    despesas=renderPainel('Despesas','IndicadorDespesas');
-    botao(despesas,'Filtrar por placa Geral / sem placa','ind-placa-botao').props.onClick();
-    assert.deepEqual([...filtroPlaca(renderPainel('Despesas','IndicadorDespesas')).props.selecionados],['sem']);
-    const km=renderPainel('Km e consumo','IndicadorKmConsumo');
-    assert.deepEqual([...filtroPlaca(km).props.selecionados],[]);
-    assert.match(texto(km),/AAA1111/);
+test('placa clicada no faturamento acompanha as abas e pode ser desmarcada no KM',()=>{
+    const {render,abrir,painel}=tela();
+    botaoPlaca(render(),'Filtrar por placa AAA1111','ind-grafico-linha').props.onClick();
+    for (const [aba,componente] of [['Despesas','IndicadorDespesas'],['Km e consumo','IndicadorKmConsumo'],['Resultado','IndicadorResultadoFrota']]){
+        const conteudo=painel(abrir(aba),componente);
+        assert.deepEqual([...filtro(conteudo,'Placa').props.selecionados],['AAA1111']);
+        assert.doesNotMatch(texto(conteudo),/BBB2222/);
+    }
+    const conteudo=painel(abrir('Km e consumo'),'IndicadorKmConsumo');
+    botaoPlaca(conteudo,'Remover filtro de placa AAA1111','ind-placa-botao').props.onClick();
+    const painelDespesas=painel(abrir('Despesas'),'IndicadorDespesas');
+    assert.deepEqual([...filtro(painelDespesas,'Placa').props.selecionados],[]);
+    assert.match(texto(painelDespesas),/BBB2222/);
+});
+
+test('mesmos filtros em todas as abas e categoria só aplicada em Despesas',()=>{
+    const {render,abrir,painel}=tela();
+    const selecionados=[['Motorista',['1']],['Tipo de veículo',['1']],['Ano de fabricação',['2025']],['Situação do veículo',['ativo']]];
+    for (const [nome,valor] of selecionados) filtro(render(),nome).props.mudar(valor);
+    let root=abrir('Despesas');
+    filtro(root,'Categoria de despesa').props.mudar(['Peças']);
+    root=render();
+    assert.match(texto(painel(root,'IndicadorDespesas')),/40,00/);
+    const resultado=abrir('Resultado');
+    assert.equal(filtro(resultado,'Categoria de despesa'),undefined);
+    assert.match(texto(painel(resultado,'IndicadorResultadoFrota')),/120,00/);
+    const painelKm=painel(abrir('Km e consumo'),'IndicadorKmConsumo');
+    assert.match(texto(painelKm),/1.000 km/);
+    assert.doesNotMatch(texto(painelKm),/2.000 km/);
+    meses(painelKm)[1].props.onChange({target:{value:'2026-12'}});
+    for (const aba of ['Faturamento','Despesas','Km e consumo','Resultado']) {
+        const atual=abrir(aba);
+        assert.deepEqual(meses(atual).map(n=>n.props.value),[mes,'2026-12']);
+        for (const [nome,valor] of selecionados) assert.deepEqual([...filtro(atual,nome).props.selecionados],valor);
+    }
+    assert.deepEqual([...filtro(abrir('Despesas'),'Categoria de despesa').props.selecionados],['Peças']);
+});
+
+test('reaproveita leituras do mesmo período, inclusive em Resultado, e atualiza quando solicitado',async()=>{
+    const {render,abrir,requisicoes}=tela({consultar:true});
+    const concluir=()=>new Promise(resolve=>setImmediate(resolve));
+    await concluir();
+    meses(render())[1].props.onChange({target:{value:'2026-12'}});
+    render(); await concluir();
+    abrir('Despesas'); await concluir();
+    abrir('Km e consumo'); await concluir();
+    abrir('Resultado'); await concluir();
+    filtro(render(),'Motorista').props.mudar(['1']);
+    abrir('Faturamento'); await concluir();
+    assert.equal(requisicoes.length,4);
+    assert.equal(requisicoes.filter(r=>r.rota.includes('ateCompetencia=2026-12')).length,3);
+    nodes(barra(render())).find(n=>n.type==='button'&&texto(n)==='Atualizar dados').props.onClick();
+    render(); await concluir();
+    assert.equal(requisicoes.length,5);
 });

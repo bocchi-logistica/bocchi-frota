@@ -42,6 +42,7 @@ class CacheLeiturasPortal {
     }
 }
 const cacheLeiturasPortal = new CacheLeiturasPortal();
+const MODULOS_ATUALIZAM_INDICADORES = ['cargas','cadastros','checklists','premiacao','indicadores'];
 function invalidarLeiturasPortal(modulos) {
     if (!Array.isArray(modulos)) {
         cacheLeiturasPortal.limpar();
@@ -50,6 +51,7 @@ function invalidarLeiturasPortal(modulos) {
     const afetados = [...modulos];
     if (modulos.includes('cadastros')) afetados.push('cargas', 'configuracoes');
     if (afetados.includes('cargas') || modulos.includes('contestacoes')) afetados.push('premiacao');
+    if (modulos.some(m=>MODULOS_ATUALIZAM_INDICADORES.includes(m))) afetados.push('indicadores');
     cacheLeiturasPortal.limpar(afetados);
 }
 window.addEventListener('bocchi:atualizacao', evento => invalidarLeiturasPortal(evento.detail));
