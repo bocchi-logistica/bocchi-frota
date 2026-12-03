@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [migracao/cloudflare-d1-r2]
   push:
-    branches: [fix/auditoria-seguranca-20261113]
+    branches: [migracao/cloudflare-d1-r2, fix/auditoria-seguranca-20261113]
 permissions:
   contents: read
 jobs:

@@ -13,13 +13,13 @@ function AdmTratativas({ user, onNavegar }) {
         let ativo = true;
         Promise.allSettled([
             consultarContestacoes ? ApiService.admListarContestacoes() : Promise.resolve(null),
-            consultarChecklist ? ApiService.admListarChecklists() : Promise.resolve(null),
+            consultarChecklist ? ApiService.admListarChecklists({modo:'pendencias'}) : Promise.resolve(null),
             consultarSinistros ? ApiService.admListarSinistros() : Promise.resolve(null)
         ]).then(respostas=>{
             if (!ativo) return;
             const dados = respostas.map(r=>r.status==='fulfilled'?r.value:null);
             setResultado({revisao,contestacoes:dados[0]?.contestacoes || [],
-                checklists:dados[1]?.itens || dados[1]?.checklists || [],sinistros:dados[2]?.sinistros || [],
+                checklists:dados[1],sinistros:dados[2]?.sinistros || [],
                 falhas:respostas.map((r,i)=>r.status==='rejected'?['contestações','checklists','sinistros'][i]:null).filter(Boolean)});
         });
         return ()=>{ativo=false;};
@@ -38,7 +38,7 @@ function AdmTratativas({ user, onNavegar }) {
             total:contestacoes.filter(c=>String(c.tipoContestacao || '').toUpperCase()==='DIVERGENCIA_PBT').length,
             descricao:'Divergências de peso aguardando decisão',destino:'contest',parametros:{tipoContestacao:'DIVERGENCIA_PBT',competencia}},
         {titulo:'Check list',modulo:'checklists',permissao:consultarChecklist,
-            total:(atual?.checklists || []).filter(c=>String(c.status || 'PENDENTE').toUpperCase()==='PENDENTE' && noPeriodo(c.data || c.dataHoraLocal)).length,
+            total:(competencia ? atual?.checklists?.porCompetencia?.[competencia] : atual?.checklists?.total) ?? 0,
             descricao:'Aguardando aprovação ou reprovação',destino:'check',parametros:{sub:'aprovar',competencia}},
         {titulo:'Sinistros',modulo:'sinistros',permissao:consultarSinistros,
             total:(atual?.sinistros || []).filter(s=>!['CONCLUIDO','CANCELADO'].includes(normalizarPerfil(s.statusSinistro)) && noPeriodo(s.dataHoraOcorrido || s.dataCriacao || s.created)).length,

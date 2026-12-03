@@ -15,7 +15,11 @@ function preparar({permitidos=['tratativas.visualizar','contestacoes.visualizar'
                 {status:'PENDENTE',dataCarga:'2026-01-10',tipoContestacao:'ERRO_CARGA'},
                 {status:'PENDENTE',dataCarga:'2026-02-10',tipoContestacao:'DIVERGENCIA_PBT'},
                 {status:'APROVADO',dataCarga:'2026-01-10'}]};},
-            async admListarChecklists(){chamadas.push('checklists');return {itens:[{status:'PENDENTE',dataHoraLocal:'2026-01-05'},{status:'APROVADO',data:'2026-01-06'}]};},
+            async admListarChecklists(filtros){
+                assert.equal(filtros.modo,'pendencias');
+                chamadas.push('checklists');
+                return {total:5,porCompetencia:{'2026-01':2,'2026-02':3}};
+            },
             async admListarSinistros(){chamadas.push('sinistros');if(falharSinistros)throw Error('offline');return {sinistros:[{statusSinistro:'ABERTO',dataCriacao:'2026-01-12'},{statusSinistro:'CONCLUIDO',dataCriacao:'2026-01-13'}]};}}});
     vm.runInContext(source,context);
     context.props={user:{},onNavegar:(...args)=>destinos.push(args)};
@@ -32,9 +36,11 @@ test('central consulta somente pendências, filtra período e abre o módulo de 
     assert.match(texto(root),/Central de Tratativas/);assert.doesNotMatch(texto(root),/Visão geral|Detalhar|Frete total|Faturamento/);
     assert.deepEqual(t.chamadas,['contestações','checklists','sinistros']);
     assert.match(texto(card(root,'Contestações de carga')),/1/);assert.match(texto(card(root,'PBT')),/0/);
+    assert.match(texto(card(root,'Check list')),/2 Aguardando/);
     card(root,'Contestações de carga').props.onClick();assert.equal(t.destinos[0][0],'contest');
     assert.equal(t.destinos[0][1].competencia,'2026-01');assert.equal(t.destinos[0][1].tipoContestacao,'ERRO_CARGA');
     nodes(root).find(n=>n.type==='select').props.onChange({target:{value:'TODOS'}});root=t.render();
+    assert.match(texto(card(root,'Check list')),/5 Aguardando/);
     assert.match(texto(card(root,'PBT')),/1/);assert.equal(t.chamadas.length,3);
 });
 

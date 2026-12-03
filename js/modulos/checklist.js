@@ -818,25 +818,29 @@ function AdmChecklist({ st, setSt, toast, user, foco }) {
        GET /admin/checklists. */
     const [sub, setSub] = useState(pode(user, 'checklist.aprovacao') ? 'aprovar' : pode(user, 'checklist.perguntas') ? 'perguntas' : 'relatorio');
     const [sincronizando, setSincronizando] = useState(false);
+    const consultaAtiva = useRef(0);
     const sincronizar = async () => {
+        const consulta = ++consultaAtiva.current;
         setSincronizando(true);
         try {
-            const r = await ApiService.admListarChecklists();
+            const filtros = sub === 'aprovar' ? {modo:'aprovacao',competencia:fMesAprovacao} : {competencia:fMes};
+            const r = await ApiService.admListarChecklists(filtros);
+            if (consulta !== consultaAtiva.current) return;
             const vindos = (r.itens || r.checklists || []).map(x => ({
                 id: x.protocolo, idLocal: x.idLocal, motorista: x.motoristaNome, placa: x.placa,
-                frota: (x.tipoChecklist === 'LEVE' ? 'leve' : 'pesada'), data: (x.dataHoraLocal || '').slice(0, 10),
+                frota: (x.tipoChecklist === 'LEVE' ? 'leve' : 'pesada'), data: (x.dataHoraLocal || x.dataHora || '').slice(0, 10),
                 status: (x.status || 'PENDENTE').toLowerCase() === 'aprovado' ? 'aprovado' : ((x.status || '').toLowerCase() === 'reprovado' ? 'reprovado' : 'pendente'),
-                motivoReprova: x.motivoReprovacao || '', km: x.quilometragem, combustivel: '',
+                motivoReprova: x.motivoReprovacao || x.motivoReprova || '', km: x.quilometragem, combustivel: '',
                 respostas: (x.respostas || []).map(rr => ({ pid: rr.idPergunta, pergunta: rr.pergunta || '', resp: rr.resposta, obs: rr.observacao || '', foto: rr.linkFoto || (rr.fotos?.length ? true : null) }))
             }));
             setSt(s => ({ ...s, checklists: vindos }));
             toast('Sincronizado: ' + vindos.length + ' checklist(s) carregado(s) do servidor.');
         }
         catch (e) {
-            toast('Falha ao sincronizar: ' + e.message);
+            if (consulta === consultaAtiva.current) toast('Falha ao sincronizar: ' + e.message);
         }
         finally {
-            setSincronizando(false);
+            if (consulta === consultaAtiva.current) setSincronizando(false);
         }
     };
     const [ver, setVer] = useState(null);
@@ -864,7 +868,7 @@ function AdmChecklist({ st, setSt, toast, user, foco }) {
     const [fMes, setFMes] = useState(mesAtualFiltro);
     const [fPlaca, setFPlaca] = useState('todas');
     const [fStatus, setFStatus] = useState('todos');
-    const [fMesAprovacao, setFMesAprovacao] = useState('');
+    const [fMesAprovacao, setFMesAprovacao] = useState(foco?.parametros?.competencia || '');
     const [carregandoCatalogo, setCarregandoCatalogo] = useState(false);
     useEffect(() => {
         if (!foco?.chave || !pode(user, 'checklist.aprovacao'))
@@ -910,7 +914,14 @@ function AdmChecklist({ st, setSt, toast, user, foco }) {
             setCarregandoBloqueados(false);
         }
     };
-    useEffect(() => { carregarCatalogo(); sincronizar(); carregarBloqueados(); }, []);
+    const mostraRegistros = sub === 'aprovar' || sub === 'relatorio';
+    const competenciaLista = sub === 'aprovar' ? fMesAprovacao : fMes;
+    useEffect(() => {
+        if (mostraRegistros) sincronizar();
+        return () => { consultaAtiva.current++; };
+    }, [sub, competenciaLista]);
+    useEffect(() => { if (sub === 'perguntas') carregarCatalogo(); }, [sub]);
+    useEffect(() => { if (pode(user, 'checklist.aprovacao')) carregarBloqueados(); }, []);
     const pendentesTodos = st.checklists.filter(c => c.status === 'pendente');
     const pendentes = pendentesTodos.filter(c => !fMesAprovacao || String(c.data || '').slice(0, 7) === fMesAprovacao);
     const decidir = async (ck, status, motivo, opcoes = {}) => {
@@ -1002,7 +1013,7 @@ function AdmChecklist({ st, setSt, toast, user, foco }) {
     return (React.createElement(React.Fragment, null,
         React.createElement("div", { className: "row", style: { flexWrap: 'wrap' } },
             React.createElement("h2", { className: "grow" }, "Check list veicular"),
-            React.createElement("button", { className: "btn btn-s btn-sm", disabled: sincronizando, onClick: sincronizar }, sincronizando ? 'Sincronizando...' : 'Sincronizar com servidor'),
+            mostraRegistros && React.createElement("button", { className: "btn btn-s btn-sm", disabled: sincronizando, onClick: sincronizar }, sincronizando ? 'Sincronizando...' : 'Sincronizar com servidor'),
             React.createElement("div", { className: "subtabs" },
                 pode(user, 'checklist.aprovacao') && React.createElement("button", { className: 'subtab' + (sub === 'aprovar' ? ' on' : ''), onClick: () => setSub('aprovar') },
                     "Aprovar (",
