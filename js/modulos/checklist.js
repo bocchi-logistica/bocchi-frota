@@ -829,7 +829,7 @@ function AdmChecklist({ st, setSt, toast, user, foco }) {
                 motivoReprova: x.motivoReprovacao || '', km: x.quilometragem, combustivel: '',
                 respostas: (x.respostas || []).map(rr => ({ pid: rr.idPergunta, pergunta: rr.pergunta || '', resp: rr.resposta, obs: rr.observacao || '', foto: rr.linkFoto || (rr.fotos?.length ? true : null) }))
             }));
-            setSt(s => ({ ...s, checklists: vindos.length ? vindos : s.checklists }));
+            setSt(s => ({ ...s, checklists: vindos }));
             toast('Sincronizado: ' + vindos.length + ' checklist(s) carregado(s) do servidor.');
         }
         catch (e) {

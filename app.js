@@ -84,7 +84,7 @@ const CONFIG = {
     TIMEOUT_MS: 90000,
     RETRY_DELAYS_MS: [0, 10000, 30000, 120000],
     MAX_TENTATIVAS: 4,
-    VERSAO: '2.8.97-homolog-despesas'
+    VERSAO: '2.8.98-homolog-d1'
 };
 // A versão exibida no login e no título do navegador vem sempre do CONFIG.
 document.title = `Logística Bocchi — Portal do Motorista e ADM Logística (${CONFIG.VERSAO})`;
@@ -633,7 +633,11 @@ const ApiService = {
     }
 };
 const aguardar = ms => new Promise(resolve => setTimeout(resolve, ms));
+function limiteDiarioD1(error) {
+    return ['D1_LIMITE_LEITURAS', 'D1_LIMITE_GRAVACOES'].includes(error?.detalhe?.codigo);
+}
 function erroTemporarioDaApi(error) {
+    if (limiteDiarioD1(error)) return false;
     const status = Number(error?.status || 0);
     const texto = String(error?.message || '') + ' ' + JSON.stringify(error?.detalhe || {});
     const falhaRede = /failed to fetch|network|fetch|aborterror|timeout|tempo limite/i.test(texto);
@@ -1464,21 +1468,6 @@ function AdmApp({ st, setSt, user, onSair, toast }) {
         setDestino({ id, parametros, chave: Date.now() });
         setAba(id);
     };
-    useEffect(() => {
-        if (!pode(user, 'checklist.administrar'))
-            return;
-        ApiService.admListarChecklists().then(r => {
-            const vindos = (r.itens || r.checklists || []).map(x => ({
-                id: x.protocolo || x.id, idLocal: x.idLocal || '', motorista: x.motoristaNome || '', placa: x.placa || '',
-                frota: String(x.tipoChecklist || '').toUpperCase().includes('LEVE') ? 'leve' : 'pesada',
-                data: String(x.dataHoraLocal || '').slice(0, 10),
-                status: String(x.status || 'PENDENTE').toLowerCase() === 'aprovado' ? 'aprovado' : (String(x.status || '').toLowerCase() === 'reprovado' ? 'reprovado' : 'pendente'),
-                motivoReprova: x.motivoReprova || x.motivoReprovacao || '', km: String(x.quilometragem || ''), combustivel: '',
-                respostas: (x.respostas || []).map(rr => ({ pid: String(rr.idPergunta || ''), pergunta: rr.pergunta || '', resp: rr.resposta || 'NA', obs: rr.observacao || '', foto: rr.linkFoto || null }))
-            }));
-            setSt(s => ({ ...s, checklists: vindos }));
-        }).catch(e => toast('Falha ao carregar checklists do banco D1 de homologação: ' + e.message));
-    }, []);
     const icones={ia:"✦",indicadores:React.createElement("svg",{width:18,height:18,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:2,strokeLinecap:"round",strokeLinejoin:"round"},React.createElement("path",{d:"M3 3v18h18M7 15l5-5 4 3 5-7"})),rh:"▦",tratativas:"◫",importar:"↥",contest:"≡",sinistros:"◇",agendamentos:"▤",check:"✓",prem:"☆",cad:"▧"};
     return (React.createElement("div", { className: "ashell admin-lateral" },
         menuAberto && React.createElement("button",{className:"admin-menu-fundo","aria-label":"Fechar menu",onClick:()=>setMenuAberto(false)}),
