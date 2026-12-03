@@ -109,6 +109,7 @@ test('sincronização só aplica após exibir a prévia de meses, placas e retir
 
     await botao(render(),'Sincronizar competências').props.onClick();
     assert.equal(enviados.length,1);
+    assert.equal(enviados[0].rota,'/admin/despesas/sincronizar/previa');
     assert.equal(enviados[0].dados.acao,'prever');
     assert.equal(enviados[0].dados.incluirSemPlaca,false);
     assert.deepEqual([...enviados[0].dados.meses],['2026-09']);

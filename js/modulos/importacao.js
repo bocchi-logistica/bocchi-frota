@@ -394,7 +394,7 @@ function AdmImportarDespesas() {
             incluirSemPlaca:incluirSemPlaca && noPeriodo.some(({placa})=>!placa), linhas
         };
         try {
-            const r = await ApiService._req('POST',ROTA_SINCRONIZAR_DESPESAS,{...dados,acao:'prever'});
+            const r = await ApiService._req('POST',ROTA_SINCRONIZAR_DESPESAS+'/previa',{...dados,acao:'prever'});
             setSincronizacao({...r,dados});
         } catch (e) { setErro(e.message); }
         finally { setOcupado(false); }

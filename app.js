@@ -361,6 +361,7 @@ const ApiService = {
     async _req(metodo, caminho, corpo) {
         const token = _token;
         if (metodo !== 'GET') {
+            if (caminho==='/admin/despesas/sincronizar/previa') return this._reqRede(metodo,caminho,corpo);
             this.limparCache();
             try { return await this._reqRede(metodo, caminho, corpo); }
             finally { this.limparCache(); }
