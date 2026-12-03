@@ -296,6 +296,34 @@ function placaCentroCustoDespesa(descricao) {
     return /^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(placa) ? placa : '';
 }
 
+const ROTA_SINCRONIZAR_DESPESAS = '/admin/despesas/sincronizar';
+const moedaConciliacaoDespesa = new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format;
+const dataConciliacaoDespesa = new Intl.DateTimeFormat('pt-BR',{
+    dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'
+}).format;
+
+function ResumoSincronizacaoDespesas({ resumo }) {
+    const h = React.createElement;
+    const moeda = moedaConciliacaoDespesa;
+    const itens = [
+        ['Entram',resumo.entradas,moeda(resumo.valorEntradas)],
+        ['Mudam',resumo.alteracoes,'Diferença de '+moeda(resumo.diferencaAlteracoes)],
+        ['Saem',resumo.retiradas,moeda(resumo.valorRetiradas)]
+    ];
+    return h(React.Fragment,null,
+        h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(135px,1fr))',gap:8,marginBlock:12}},
+            itens.map(([rotulo,quantidade,valor])=>h('div',{className:'card',key:rotulo,style:{padding:10}},
+                h('strong',null,rotulo),h('div',{className:'num'},quantidade+' lançamento(s)'),h('small',null,valor)))),
+        h('p',null,'Total do recorte: ',h('strong',null,moeda(resumo.valorAtual)),' → ',
+            h('strong',null,moeda(resumo.valorNovo)),' · ',resumo.mantidas,' lançamentos mantidos.'),
+        h('div',{style:{overflowX:'auto',marginBottom:12}},h('table',null,
+            h('thead',null,h('tr',null,['Competência','Entram','Mudam','Saem','Total após sincronizar']
+                .map(titulo=>h('th',{scope:'col',key:titulo},titulo)))),
+            h('tbody',null,resumo.porMes.map(m=>h('tr',{key:m.mes},
+                h('td',null,m.mes.slice(5)+'/'+m.mes.slice(0,4)),h('td',null,m.entradas),
+                h('td',null,m.alteracoes),h('td',null,m.retiradas),h('td',{className:'num'},moeda(m.valorNovo))))))));
+}
+
 function AdmImportarDespesas() {
     const h = React.createElement;
     const [previa, setPrevia] = useState(null);
@@ -306,13 +334,17 @@ function AdmImportarDespesas() {
     const [ocupado, setOcupado] = useState(false);
     const [erro, setErro] = useState('');
     const [retorno, setRetorno] = useState('');
+    const [sincronizacao,setSincronizacao] = useState(null);
+    const [historico,setHistorico] = useState(null);
+    const [estorno,setEstorno] = useState(null);
     const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
     const selecionadas = new Set(meses);
     const excluidas = new Set(placasExcluidas);
     const termoPlaca = buscaPlaca.trim().toUpperCase().replace(/[ -]/g, '');
     const placasVisiveis = previa?.placas.filter(placa => placa.includes(termoPlaca)) || [];
-    const linhas = previa?.itens.filter(({linha, placa}) => selecionadas.has(linha.data.slice(0, 7)) &&
-        (placa ? !excluidas.has(placa) : incluirSemPlaca)).map(({linha}) => linha) || [];
+    const noPeriodo = previa?.itens.filter(({linha})=>selecionadas.has(linha.data.slice(0,7))) || [];
+    const linhas = noPeriodo.filter(({placa})=>placa ? !excluidas.has(placa) : incluirSemPlaca)
+        .map(({linha})=>linha);
     const total = linhas.reduce((soma, linha) => soma + linha.valor, 0);
     const estiloCaixa = {display:'flex',alignItems:'center',gap:8,margin:0};
     const estiloMarcacao = {width:16,height:16,margin:0,accentColor:'var(--mata)'};
@@ -350,15 +382,93 @@ function AdmImportarDespesas() {
         finally { setOcupado(false); }
     }
 
+    async function conferirSincronizacao() {
+        if (ocupado || !noPeriodo.length) return;
+        setOcupado(true);
+        setErro('');
+        setRetorno('');
+        const placasArquivo = [...new Set(noPeriodo.map(({placa})=>placa).filter(Boolean))];
+        const dados = {
+            arquivo:previa.arquivo, meses, placasArquivo,
+            placasSelecionadas:placasArquivo.filter(placa=>!excluidas.has(placa)),
+            incluirSemPlaca:incluirSemPlaca && noPeriodo.some(({placa})=>!placa), linhas
+        };
+        try {
+            const r = await ApiService._req('POST',ROTA_SINCRONIZAR_DESPESAS+'/previa',{...dados,acao:'prever'});
+            setSincronizacao({...r,dados});
+        } catch (e) { setErro(e.message); }
+        finally { setOcupado(false); }
+    }
+
+    async function aplicarSincronizacao() {
+        if (ocupado || !sincronizacao) return;
+        setOcupado(true);
+        setErro('');
+        try {
+            const { dados, assinatura } = sincronizacao;
+            const r = await ApiService._req('POST',ROTA_SINCRONIZAR_DESPESAS,{...dados,assinatura,acao:'aplicar'});
+            setSincronizacao(null);
+            setRetorno(r.aplicada ? 'Sincronização concluída. '+r.resumo.entradas+' novo(s), '+r.resumo.alteracoes+
+                ' alterado(s) e '+r.resumo.retiradas+' retirado(s). Consulte o histórico para estornar.' :
+                'As despesas do recorte já correspondem à planilha.');
+        } catch (e) {
+            if (e.status===409) setSincronizacao(null);
+            setErro(e.message);
+        }
+        finally { setOcupado(false); }
+    }
+
+    async function abrirHistorico() {
+        if (ocupado) return;
+        setOcupado(true);
+        setErro('');
+        try {
+            const r = await ApiService._req('GET',ROTA_SINCRONIZAR_DESPESAS);
+            setHistorico(r.historico);
+        } catch (e) { setErro(e.message); }
+        finally { setOcupado(false); }
+    }
+
+    async function confirmarEstorno() {
+        if (ocupado || !estorno) return;
+        setOcupado(true);
+        setErro('');
+        try {
+            await ApiService._req('POST',ROTA_SINCRONIZAR_DESPESAS,{acao:'estornar',id:estorno.id});
+            setHistorico(itens=>itens.map(item=>item.id===estorno.id ?
+                {...item,podeEstornar:false,estornada_em:new Date().toISOString()} : item));
+            setEstorno(null);
+            setRetorno('Sincronização estornada. Os lançamentos anteriores foram restaurados.');
+        } catch (e) { setErro(e.message); }
+        finally { setOcupado(false); }
+    }
+
+    const aviso = erro && h('div',{className:'erro-box',role:'alert'},erro);
+    const fecharModal = () => {
+        if (ocupado) return;
+        setSincronizacao(null);
+        setHistorico(null);
+        setEstorno(null);
+        setErro('');
+    };
+    const foraDoModal = !sincronizacao && !historico && !estorno;
+    const resumo = sincronizacao?.resumo;
+    const escopo = sincronizacao?.escopo;
+    const desmarcadas = escopo?.placasArquivo.filter(p=>!escopo.placasSelecionadas.includes(p)) || [];
+    const temMudanca = resumo && (resumo.entradas || resumo.alteracoes || resumo.retiradas);
+
     return h('section', { className: 'card' },
-        h('h3', null, 'Importar despesas'),
+        h('div',{className:'row',style:{justifyContent:'space-between',gap:8,flexWrap:'wrap',marginBottom:8}},
+            h('h3',null,'Importar despesas'),
+            h('button',{type:'button',className:'btn btn-s btn-sm',disabled:ocupado,onClick:abrirHistorico},
+                'Histórico de sincronizações')),
         h('label', null, 'Relatório de custos (.xlsx ou .xlsm)',
             h('input', { type: 'file', accept: '.xlsx,.xlsm', disabled: ocupado, onChange: e => {
                 void carregar(e.target.files[0]);
                 e.target.value = '';
             } })),
         ocupado && h('p', { role: 'status' }, 'Processando despesas…'),
-        erro && h('div', { className: 'erro-box', role: 'alert' }, erro),
+        foraDoModal && aviso,
         previa && h(React.Fragment, null,
             h('p', { className: 'muted' }, previa.arquivo),
             h('fieldset', { style: { marginBlock: 12, padding: 10 } },
@@ -393,6 +503,47 @@ function AdmImportarDespesas() {
                     h('input',{type:'checkbox',checked:incluirSemPlaca,style:estiloMarcacao,
                         onChange:e=>setIncluirSemPlaca(e.target.checked)}),'Incluir despesas sem placa')),
             h('p', { role: 'status' }, linhas.length + ' lançamentos selecionados · ' + moeda.format(total)),
-            h('button', { type: 'button', className: 'btn btn-p', disabled: ocupado || !linhas.length, onClick: gravar }, 'Confirmar importação')),
-        retorno && h('p', { role: 'status' }, retorno));
+            h('div',{className:'row',style:{flexWrap:'wrap',gap:8}},
+                h('button',{type:'button',className:'btn btn-p',disabled:ocupado || !linhas.length,onClick:gravar},
+                    'Confirmar importação'),
+                h('button',{type:'button',className:'btn btn-s',
+                    disabled:ocupado || !noPeriodo.some(({placa})=>placa || incluirSemPlaca),
+                    onClick:conferirSincronizacao},'Sincronizar competências'))),
+        retorno && h('p',{role:'status',style:{marginTop:10}},retorno),
+        sincronizacao && h(Modal,{titulo:'Prévia da sincronização',large:true,onClose:fecharModal},
+            aviso,
+            h('p',null,'Escopo: ',h('strong',null,escopo.arquivo),' · ',escopo.meses.length,' competência(s) · ',
+                escopo.placasArquivo.length,' placa(s) do relatório. ',
+                escopo.incluirSemPlaca ? 'Inclui despesas sem placa do relatório.' : ''),
+            desmarcadas.length>0 && h('p',null,h('strong',null,'Placas desmarcadas '),desmarcadas.join(', ')),
+            h(ResumoSincronizacaoDespesas,{resumo}),
+            !temMudanca && h('p',{role:'status'},'As despesas do recorte já correspondem à planilha.'),
+            h('p',{className:'muted'},'Os lançamentos retirados ficam arquivados no histórico de sincronizações.'),
+            h('div',{className:'row',style:{gap:8,flexWrap:'wrap',marginTop:12}},
+                h('button',{type:'button',className:'btn btn-s',disabled:ocupado,onClick:fecharModal},'Voltar'),
+                h('button',{type:'button',className:'btn btn-p',disabled:ocupado || !temMudanca,onClick:aplicarSincronizacao},
+                    ocupado?'Sincronizando…':'Aplicar sincronização'))),
+        historico && !estorno && h(Modal,{titulo:'Histórico de sincronizações',large:true,onClose:fecharModal},
+            aviso,
+            historico.length ? h('div',{style:{overflowX:'auto'}},h('table',null,
+                h('thead',null,h('tr',null,['Data','Relatório','Alterações','Situação'].map(titulo=>
+                    h('th',{scope:'col',key:titulo},titulo)))),
+                h('tbody',null,historico.map(item=>h('tr',{key:item.id},
+                    h('td',null,dataConciliacaoDespesa(new Date(item.criada_em.replace(' ','T')+'Z'))),
+                    h('td',null,item.arquivo,h('div',{className:'muted'},item.escopo.meses.join(', '))),
+                    h('td',null,item.resumo.entradas+' novos · '+item.resumo.alteracoes+' alterados · '+
+                        item.resumo.retiradas+' retirados'),
+                    h('td',null,item.podeEstornar ? h('button',{type:'button',className:'btn btn-s btn-sm',
+                        disabled:ocupado,onClick:()=>setEstorno(item)},'Estornar') :
+                        item.estornada_em ? 'Estornada' : 'Há importações posteriores')))))) :
+                h('p',{className:'muted'},'Nenhuma sincronização registrada.')),
+        estorno && h(Modal,{titulo:'Estornar sincronização',onClose:fecharModal},
+            aviso,
+            h('p',null,'Estornar ',h('strong',null,estorno.arquivo),' nas competências ',estorno.escopo.meses.join(', '),'.'),
+            h('p',null,'Os lançamentos anteriores serão restaurados. Os que entraram nessa sincronização serão retirados.'),
+            h('div',{className:'row',style:{gap:8,flexWrap:'wrap',marginTop:12}},
+                h('button',{type:'button',className:'btn btn-s',disabled:ocupado,onClick:()=>{setErro('');setEstorno(null);}},
+                    'Voltar ao histórico'),
+                h('button',{type:'button',className:'btn btn-p',disabled:ocupado,onClick:confirmarEstorno},
+                    ocupado?'Estornando…':'Confirmar estorno'))));
 }

@@ -84,7 +84,7 @@ const CONFIG = {
     TIMEOUT_MS: 90000,
     RETRY_DELAYS_MS: [0, 10000, 30000, 120000],
     MAX_TENTATIVAS: 4,
-    VERSAO: '2.8.96-homolog-km'
+    VERSAO: '2.8.97-homolog-despesas'
 };
 // A versão exibida no login e no título do navegador vem sempre do CONFIG.
 document.title = `Logística Bocchi — Portal do Motorista e ADM Logística (${CONFIG.VERSAO})`;
@@ -361,6 +361,7 @@ const ApiService = {
     async _req(metodo, caminho, corpo) {
         const token = _token;
         if (metodo !== 'GET') {
+            if (caminho==='/admin/despesas/sincronizar/previa') return this._reqRede(metodo,caminho,corpo);
             this.limparCache();
             try { return await this._reqRede(metodo, caminho, corpo); }
             finally { this.limparCache(); }
