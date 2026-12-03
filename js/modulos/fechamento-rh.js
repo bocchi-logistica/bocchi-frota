@@ -53,7 +53,7 @@ function PainelRH({ st, dados, user }) {
     const [nome, setNome] = useState('');
     const [aberto, setAberto] = useState('');
     const [usuariosRH, setUsuariosRH] = useState([]);
-    const [vinculosRH, setVinculosRH] = useState([]);
+    const [anoCarregado, setAnoCarregado] = useState(null);
     const [apuracoesRH, setApuracoesRH] = useState({});
     const [carregandoRH, setCarregandoRH] = useState(false);
     const [erroRH, setErroRH] = useState('');
@@ -69,11 +69,12 @@ function PainelRH({ st, dados, user }) {
     const competenciaAtual = new Date().toISOString().slice(0, 7);
     const mesesProcessaveis = meses.filter(m => (m.slice(3) + '-' + m.slice(0, 2)) <= competenciaAtual);
     const periodoAindaNaoIniciado = mesesProcessaveis.length === 0;
-    const inicioPeriodo = `${ano}-${mesesPorQuad[quadrimestre][0]}-01`;
     const ultimoMes = mesesPorQuad[quadrimestre][3];
     const fimPeriodo = new Date(Number(ano), Number(ultimoMes), 0).toISOString().slice(0, 10);
-    const motoristasPeriodo = usuariosRH
-        .filter(u => usuarioValidoPremiacaoPeriodo(u, vinculosRH, inicioPeriodo, fimPeriodo))
+    const competenciaRH = mes => mes.slice(3) + '-' + mes.slice(0, 2);
+    const competenciasQuadrimestre = meses.map(competenciaRH);
+    const motoristasPeriodo = (anoCarregado === ano ? usuariosRH : [])
+        .filter(u => u.competencias.some(c => competenciasQuadrimestre.includes(c)))
         .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     const motoristas = motoristasPeriodo
         .filter(u => String(u.nome || '').toLocaleLowerCase('pt-BR').includes(nome.toLocaleLowerCase('pt-BR')));
@@ -81,12 +82,12 @@ function PainelRH({ st, dados, user }) {
         let ativo = true;
         setCarregandoRH(true);
         setErroRH('');
-        ApiService._req('GET', '/admin/rh/motoristas')
+        ApiService._req('GET', '/admin/rh/motoristas?ano=' + encodeURIComponent(ano))
             .then(r => {
             if (!ativo)
                 return;
             setUsuariosRH(Array.isArray(r.usuarios) ? r.usuarios : []);
-            setVinculosRH(Array.isArray(r.vinculos) ? r.vinculos : []);
+            setAnoCarregado(ano);
         })
             .catch(e => {
             if (!ativo)
@@ -97,7 +98,7 @@ function PainelRH({ st, dados, user }) {
             .finally(() => { if (ativo)
             setCarregandoRH(false); });
         return () => { ativo = false; };
-    }, []);
+    }, [ano]);
     useEffect(() => {
         let ativo = true;
         setCarregandoRH(true);
@@ -144,14 +145,8 @@ function PainelRH({ st, dados, user }) {
                 .finally(() => setCarregandoRH(false));
         }
     }, [filaRH.finalizadaEm]);
-    const competenciaRH = mes => mes.slice(3) + '-' + mes.slice(0, 2);
     const competenciasPorMotorista = new Map(motoristasPeriodo.map(u => [
-        idUsuario(u),
-        meses.map(competenciaRH).filter(competencia => {
-            const [anoMes, mesNumero] = competencia.split('-').map(Number);
-            const fimMes = new Date(Date.UTC(anoMes, mesNumero, 0)).toISOString().slice(0, 10);
-            return usuarioValidoPremiacaoPeriodo(u, vinculosRH, competencia + '-01', fimMes);
-        })
+        idUsuario(u), u.competencias.filter(c => competenciasQuadrimestre.includes(c))
     ]));
     const competenciasProcessaveis = new Set(mesesProcessaveis.map(competenciaRH));
     const competenciasParaCalcular = new Map([...competenciasPorMotorista].map(([id, competencias]) => [
@@ -485,7 +480,7 @@ function PainelRH({ st, dados, user }) {
                         React.createElement("td", null,
                             React.createElement("span", { className: 'tag ' + (l.statusMotorista === 'CALCULADO' || l.statusMotorista === 'FECHADO' ? 'tag-ok' :
                                     'tag-pend') }, l.statusMotorista === 'EM APURAÇÃO' ? `Em apuração · ${l.prontas}/${l.totalMeses}` : l.statusMotorista)),
-                        l.apuracoes.map((a, i) => React.createElement("td", { key: meses[i], className: "td-num num", style: { color: a?.apurado < 0 ? 'var(--erro)' : 'inherit' } }, a ? (apuracoesPorChave.get(idUsuario(l.u) + '|' + competenciaRH(meses[i]))?.semMovimento ? 'Sem movimento' : brl(a.apurado)) : 'Sem vínculo')),
+                        l.apuracoes.map((a, i) => React.createElement("td", { key: meses[i], className: "td-num num", style: { color: a?.apurado < 0 ? 'var(--erro)' : 'inherit' } }, a ? (apuracoesPorChave.get(idUsuario(l.u) + '|' + competenciaRH(meses[i]))?.semMovimento ? 'Sem movimento' : brl(a.apurado)) : '—')),
                         React.createElement("td", { className: "td-num num" },
                             React.createElement("b", { style: { color: l.acumulado < 0 ? 'var(--erro)' : 'var(--mata)' } }, brl(l.acumulado))),
                         React.createElement("td", { className: "td-num num" },

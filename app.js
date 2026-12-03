@@ -84,7 +84,7 @@ const CONFIG = {
     TIMEOUT_MS: 90000,
     RETRY_DELAYS_MS: [0, 10000, 30000, 120000],
     MAX_TENTATIVAS: 4,
-    VERSAO: '2.8.91-homolog-auditoria'
+    VERSAO: '2.8.92-homolog-premiacao'
 };
 // A versão exibida no login e no título do navegador vem sempre do CONFIG.
 document.title = `Logística Bocchi — Portal do Motorista e ADM Logística (${CONFIG.VERSAO})`;
@@ -97,38 +97,7 @@ const normalizarPerfil = p => String(p || '').trim().toUpperCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[\s/]+/g, '_');
 const normalizar = valor => String(valor || '').trim().toLocaleLowerCase('pt-BR')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
-const usuarioConfiguradoPremiacao = u => normalizarPerfil(u?.perfil) === 'MOTORISTA' &&
-    normalizarPerfil(u?.tipoFrotaAcesso) === 'FROTA_PESADA' &&
-    u?.acessoPremiacao === true;
 const idUsuario = u => String(u?.itemId || u?.id || u?.usuarioItemId || u?.usuarioId || '');
-const vinculoPertenceUsuario = (v, u) => {
-    const id = idUsuario(u);
-    const idV = String(v?.usuarioItemId || v?.usuarioId || v?.userItemId || '');
-    if (id && idV)
-        return id === idV;
-    return normalizar(v?.usuarioNome || v?.motoristaNome || v?.nomeUsuario) === normalizar(u?.nome);
-};
-const sobrepoePeriodo = (v, inicio, fim) => {
-    const ini = String(v?.dataInicio || '').slice(0, 10) || '0000-01-01';
-    const encerrado = String(v?.dataFim || '').slice(0, 10);
-    const fimV = encerrado || '9999-12-31';
-    /*
-     * DataInicio é inclusiva e DataFim é exclusiva:
-     * - início em 01/03: aplica-se a março;
-     * - fim em 01/03: não se aplica a março;
-     * - fim em 01/02: não se aplica a fevereiro.
-     */
-    return ini <= fim && fimV > inicio;
-};
-const usuarioValidoPremiacaoPeriodo = (u, vinculos, inicio, fim) => {
-    if (!usuarioConfiguradoPremiacao(u))
-        return false;
-    const lista = (Array.isArray(vinculos) ? vinculos : []).filter(v => vinculoPertenceUsuario(v, u));
-    /* Compatibilidade: enquanto não houver vínculos retornados, preserva os ativos. */
-    if (!lista.length)
-        return u?.ativo !== false;
-    return lista.some(v => sobrepoePeriodo(v, inicio, fim));
-};
 function perfisDoUsuario(user) {
     const lista = Array.isArray(user?.perfis) ? user.perfis : [user?.perfil];
     return [...new Set(lista.filter(Boolean).map(normalizarPerfil))];
@@ -876,13 +845,14 @@ function metaDoTipo(metas, tipo, mes) {
 }
 /* Faturamento por motorista/mês: resumos (jan–abr) + cargas detalhadas (mai em diante) */
 function usarDadosMensais(st) {
+    const cargas = st.cargasPremiacao ?? st.cargas;
     return useMemo(() => {
         const map = {}; // mot -> mes -> {fat,n,peso,detalhe:boolean}
-        st.resumos.forEach(r => {
+        (st.cargasPremiacao ? [] : st.resumos).forEach(r => {
             map[r.m] = map[r.m] || {};
             map[r.m][r.mes] = { fat: r.fat, n: r.n, peso: r.peso, detalhe: false };
         });
-        st.cargas.forEach(c => {
+        cargas.forEach(c => {
             const mes = mesDaData(c.data);
             map[c.motorista] = map[c.motorista] || {};
             const cur = map[c.motorista][mes] || { fat: 0, n: 0, peso: 0, detalhe: true };
@@ -893,7 +863,7 @@ function usarDadosMensais(st) {
             map[c.motorista][mes] = cur;
         });
         return map;
-    }, [st.resumos, st.cargas]);
+    }, [st.resumos, cargas, st.cargasPremiacao]);
 }
 function apuracaoMes(st, dados, motNome, mes) {
     const calculada = (st.apuracoes || []).find(a => !a.resumoMotorista && a.mes === mes &&
@@ -917,9 +887,9 @@ function apuracaoMes(st, dados, motNome, mes) {
             nCargasValidas: Number(calculada.quantidadeCargasValidas || 0)
         };
     }
-    const u = st.usuarios.find(x => x.nome === motNome);
-    const placa = Object.values(st.frota).find(f => f.motorista === motNome && f.frota !== 'leve');
-    const cargaComTipo = [...st.cargas].reverse().find(c => c.motorista === motNome && c.tipoVeiculo);
+    const placa = !st.cargasPremiacao && Object.values(st.frota).find(f => f.motorista === motNome && f.frota !== 'leve');
+    const cargas = st.cargasPremiacao ?? st.cargas;
+    const cargaComTipo = cargas.find(c => c.motorista === motNome && c.tipoVeiculo && mesDaData(c.data) === mes);
     const tipo = cargaComTipo ? cargaComTipo.tipoVeiculo : (placa ? placa.tipo : null);
     const meta = tipo ? metaDoTipo(st.metas, tipo, mes) : null;
     const d = (dados[motNome] || {})[mes];
@@ -1344,6 +1314,7 @@ function MotoristaApp({ st, setSt, user, onSair, toast }) {
                 }
                 if (premiacaoResult.status === 'fulfilled') {
                     const p = premiacaoResult.value;
+                    proximo.cargasPremiacao = Array.isArray(p.cargasPremiacao) ? p.cargasPremiacao : [];
                     proximo.metas = Array.isArray(p.metas) ? p.metas : s.metas;
                     proximo.descontos = Array.isArray(p.descontos) ? p.descontos : s.descontos;
                     proximo.apuracoes = Array.isArray(p.apuracoes) ? p.apuracoes : [];
@@ -1388,6 +1359,7 @@ function MotoristaApp({ st, setSt, user, onSair, toast }) {
                 }
                 if (premiacaoResult.status === 'fulfilled') {
                     const p = premiacaoResult.value;
+                    proximo.cargasPremiacao = Array.isArray(p.cargasPremiacao) ? p.cargasPremiacao : [];
                     proximo.metas = Array.isArray(p.metas) ? p.metas : s.metas;
                     proximo.descontos = Array.isArray(p.descontos) ? p.descontos : s.descontos;
                     proximo.apuracoes = Array.isArray(p.apuracoes) ? p.apuracoes : [];
