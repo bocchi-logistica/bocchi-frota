@@ -4,7 +4,7 @@ Portal da Logística Bocchi Agrobios. O mesmo frontend apresenta a área do moto
 
 ## Entrega para avaliação do TI
 
-A documentação consolidada, revisada em **17/11/2026**, está no [guia de entrega da Plataforma Logística](https://github.com/bocchi-logistica/bocchi-frota-api/blob/migracao/cloudflare-d1-r2/docs/ENTREGA_TI.md). Para análise completa, baixar **este portal e a API**, ambos na branch `migracao/cloudflare-d1-r2`. O guia descreve regras, dados, limitações e cenários para avaliar integração ou reconstrução no bFlow.
+A documentação consolidada, revisada em **03/12/2026**, está no [guia de entrega da Plataforma Logística](https://github.com/bocchi-logistica/bocchi-frota-api/blob/migracao/cloudflare-d1-r2/docs/ENTREGA_TI.md). Para análise completa, baixar **este portal e a API**, ambos na branch `migracao/cloudflare-d1-r2`. O guia descreve regras, dados, limitações e cenários para avaliar integração ou reconstrução no bFlow.
 
 ## Onde mexer
 
@@ -19,9 +19,12 @@ A documentação consolidada, revisada em **17/11/2026**, está no [guia de entr
 | [js/modulos/contestacoes.js](js/modulos/contestacoes.js) | Consulta e análise administrativa de contestações de carga e PBT. O motorista abre a contestação pela tela de Cargas. |
 | [js/modulos/premiacao.js](js/modulos/premiacao.js) | Premiação do motorista, régua, metas, descontos e auditoria interna. |
 | [js/modulos/fechamento-rh.js](js/modulos/fechamento-rh.js) | Fechamento do RH, fila de apuração e reabertura do quadrimestre. |
-| [js/modulos/importacao.js](js/modulos/importacao.js) | Importação de cargas, filtros e resumo do processamento. |
+| [js/modulos/importacao.js](js/modulos/importacao.js) | Importação de cargas e despesas, prévia por competência e placa, sincronização e histórico de estorno. |
 | [js/modulos/cargas-motorista.js](js/modulos/cargas-motorista.js) | Consulta de cargas próprias por competência e envio de contestações pelo motorista. |
-| [js/modulos/indicadores.js](js/modulos/indicadores.js) | Faturamento por placa/mês, motorista na data da carga, ano de fabricação e detalhe paginado. Despesas, Km e Resultado aguardam as respectivas bases. |
+| [js/modulos/indicadores.js](js/modulos/indicadores.js) | Navegação e filtros dos indicadores de frota pesada, faturamento e despesas por placa e competência, metas e detalhamento. |
+| [js/modulos/indicadores-km.js](js/modulos/indicadores-km.js) | Quilometragem, abastecimento, consumo, custo por km, odômetro e ajustes de saldo. |
+| [js/modulos/indicadores-resultado.js](js/modulos/indicadores-resultado.js) | Resultado e margem a partir de faturamento e despesas. |
+| [js/modulos/ia-logistica.js](js/modulos/ia-logistica.js) | Interface de consultas da IA Logística, com opção de voz. |
 | [js/modulos/cadastros.js](js/modulos/cadastros.js) | Cadastro de usuários, frota, regras de capacidade e perfis de acesso. |
 | [js/core/cache-leituras.js](js/core/cache-leituras.js) | Implementação do cache de sessão, carregada antes de `app.js` e usada nos testes da API. |
 
@@ -38,6 +41,10 @@ node --test tests/*.mjs test/*.mjs
 ```
 
 Esses testes não substituem testes completos em navegador e celular com contas e permissões de teste.
+
+## Carregamento de checklists
+
+A Central de Tratativas consulta apenas as contagens de pendentes por mês. As listas de registros são carregadas na tela de aprovação ou relatório, com a competência selecionada. A tela de perguntas consulta o catálogo. Os anexos são consultados ao abrir o detalhe autorizado.
 
 ## Testar uma alteração
 
