@@ -34,11 +34,13 @@ function resumirIndicadoresKm(linhas) {
     const metaConsumo = metaPonderadaKm(comAmbos,'metaConsumoMilesimos','litros',1000);
     return {
         km,custoKm,consumo,metaCustoKm,metaConsumo,
+        consumoEstimado:comAmbos.some(l=>l.consumoEstimado),
         situacaoCusto:situacaoMetaKm(custoKm,metaCustoKm,100,true),
         situacaoConsumo:situacaoMetaKm(consumo,metaConsumo,1000),
         diesel:soma(linhas,'diesel'), biodiesel:soma(linhas,'biodiesel'),
         abastecido:soma(linhas,'abastecido'),
         consumido:comConsumo.length ? soma(comConsumo,'litros') : null,
+        incluiLitrosEstimados:comConsumo.some(l=>l.consumoEstimado),
         custoCombustivel:soma(linhas,'custoCombustivel')
     };
 }
@@ -78,7 +80,8 @@ function PainelGraficosKm({ linhas,filtroPlaca }) {
                     const meta = custo ? l.metaCustoKm : l.metaConsumo;
                     const situacao = custo ? l.situacaoCusto : l.situacaoConsumo;
                     const corBarra = COR_METAS_KM[situacao] || cor;
-                    const descricao = meta==null ? medida : medida+' · Meta '+formato(meta)+' · '+
+                    const origem = !custo && l.consumoEstimado ? ' · Inclui consumo estimado' : '';
+                    const descricao = meta==null ? medida+origem : medida+origem+' · Meta '+formato(meta)+' · '+
                         (situacao==='dentro'?'Dentro da meta':'Fora da meta');
                     const acao = porPlaca ? acaoFiltroPlaca(filtroPlaca,l.id) : {};
                     return h(porPlaca?'button':'div',{key:l.id,className:'ind-km-coluna',title:nome+' · '+descricao,
@@ -146,13 +149,15 @@ function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,period
         setAviso(acao==='odometro'?'Leitura registrada.':'Ajuste salvo. Despesas e Resultado Final já consultam o novo valor.');
         atualizar();
     }
+    const notaConsumo = resumo.consumoEstimado ? 'Inclui estimativa por abastecimentos e saldos' :
+        resumo.consumo==null ? 'Aguardando KM e litros para o mesmo veículo e mês' : 'Consumo informado';
+    const metaConsumo = resumo.metaConsumo==null ? '' : ' · Meta mínima '+numeroIndicadorKm(resumo.metaConsumo)+' km/L';
     const kpis = [
         ['Custo por km',resumo.custoKm==null?'—':moedaDespesa(resumo.custoKm)+'/km',
             resumo.metaCustoKm==null?'Despesas ÷ KM nas competências com ambos apurados':
                 'Meta máxima '+moedaDespesa(resumo.metaCustoKm)+'/km',resumo.situacaoCusto],
         ['Consumo médio',resumo.consumo==null?'—':numeroIndicadorKm(resumo.consumo)+' km/L',
-            resumo.metaConsumo==null?'KM e litros consumidos apurados no mesmo veículo e mês':
-                'Meta mínima '+numeroIndicadorKm(resumo.metaConsumo)+' km/L',resumo.situacaoConsumo],
+            notaConsumo+metaConsumo,resumo.situacaoConsumo],
         ['Total de KM rodados',distanciaIndicadorKm(resumo.km),'Soma das competências com quilometragem apurada'],
         ['Volume de diesel abastecido',litrosIndicadorKm(resumo.diesel),'Biodiesel abastecido '+litrosIndicadorKm(resumo.biodiesel)]
     ];
@@ -211,7 +216,7 @@ function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,period
             h('summary',null,'Outros indicadores de combustível'),
             h('dl',{className:'ind-km-complemento'},[
                 ['Total abastecido',litrosIndicadorKm(resumo.abastecido)],
-                ['Total consumido',litrosIndicadorKm(resumo.consumido)],
+                [resumo.incluiLitrosEstimados?'Total consumido (inclui estimativa)':'Total consumido',litrosIndicadorKm(resumo.consumido)],
                 ['Custo de combustível',moedaDespesa(resumo.custoCombustivel)]
             ].map(([nome,valor])=>h('div',{key:nome},h('dt',null,nome),h('dd',{className:'num'},valor))))),
         dados && h('details',{className:'card ind-grafico',open:true},
@@ -220,7 +225,8 @@ function IndicadorKmConsumo({ inicio,fim,filtros,filtroPlaca,barraFiltros,period
                 ['Mês','Placa','KM rodados','Litros abastecidos','Litros consumidos','KM/L','Saldo recebido','Saldo transferido',
                     'Custo do combustível','Combustível por KM','Despesa total por KM','Ações'],
                 ordenadas.map(l=>[l.placa+l.mes,competenciaDespesa(l.mes),botaoPlacaIndicadores(filtroPlaca,l.placa),distanciaIndicadorKm(l.km),
-                    litrosIndicadorKm(l.abastecido),litrosIndicadorKm(l.litros),l.km==null?'—':razaoIndicadorKm(l.km,l.litros,numeroIndicadorKm,''),
+                    litrosIndicadorKm(l.abastecido),litrosIndicadorKm(l.litros)+(l.consumoEstimado?' (estimado)':''),
+                    l.km==null?'—':razaoIndicadorKm(l.km,l.litros,numeroIndicadorKm,''),
                     litrosIndicadorKm(l.saldoEntrada),litrosIndicadorKm(l.saldoSaida),moedaDespesa(l.custoCombustivel),
                     razaoIndicadorKm(l.custoCombustivel,l.km,moedaDespesa,''),
                     razaoIndicadorKm(l.despesa,l.km,moedaDespesa,''),
@@ -285,7 +291,7 @@ function FormularioIndicadorKm({ formulario, veiculos, linhas, inicio, fim, fech
                         campo('Correção de KM (+/−)','ajusteKm','number',{step:'any',defaultValue:linha?.ajusteKm??0}),
                         campo('Correção de litros (+/−)','ajusteLitros','number',{step:'any',defaultValue:linha?.ajusteLitros??0}),
                         campo('Litros no tanque para o próximo mês','saldoLitros','number',{min:0,step:'0.001',defaultValue:linha?.saldoSaida??0})),
-                    h('p',{className:'muted'},'O saldo no tanque transfere o custo para o mês seguinte. Preencha a correção de litros apenas se precisar corrigir o consumo informado.')),
+                    h('p',{className:'muted'},'Sem litros informados, o painel estima o consumo pelos abastecimentos e saldos do tanque. A correção de litros é aplicada ao consumo informado.')),
             h('label',null,'Motivo obrigatório',h('textarea',{name:'motivo',required:true,maxLength:300,rows:2,
                 placeholder:odometro?'Ex.: leitura de fechamento conferida':'Ex.: ajuste da telemetria ou combustível que ficou no tanque'})),
             erro && h('p',{role:'alert',className:'erro-box'},erro),
