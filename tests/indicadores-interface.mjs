@@ -16,15 +16,18 @@ const motoristasFaturamento = [
     {id:'1',nome:'Primeiro motorista',cargas:1,faturamento:100,peso:30,inicio:'2026-01-01',fim:'2026-01-01'},
     {id:'sem',nome:'Sem motorista identificado',cargas:2,faturamento:200,peso:60,inicio:'2026-01-02',fim:'2026-01-03'}
 ];
-const faturamento = {linhas:veiculos.map((v,i)=>({...v,mes,cargas:3,faturamento:i?400:300,peso:90,meta:500,
+const faturamento = {linhas:veiculos.map((v,i)=>({...v,mes,cargas:3,faturamento:i?400:300,peso:90,meta:i?300:500,
     motoristas:i?[{id:'2',nome:'Segundo motorista',faturamento:400,peso:90,cargas:3}]:motoristasFaturamento}))};
-const despesas = {linhas:[
+const despesas = {
+    metas:[{tipoId:1,total:11000,categorias:{Peças:5000}},{tipoId:2,total:13000,categorias:{}}],
+    linhas:[
     {...veiculos[0],mes,despesa:'Diesel',motoristaId:'1',motorista:'Primeiro motorista',quantidade:1,conta:null,valor:80},
     {...veiculos[0],mes,despesa:'Peças',motoristaId:'1',motorista:'Primeiro motorista',quantidade:1,conta:null,valor:40},
     {...veiculos[1],mes,despesa:'Diesel',motoristaId:'2',motorista:'Segundo motorista',quantidade:1,conta:null,valor:120},
     {placa:'',mes,despesa:'Diesel',motoristaId:'sem',motorista:'Sem motorista identificado',quantidade:1,conta:null,valor:30}
 ]};
-const km = {veiculos,linhas:veiculos.map((v,i)=>({...v,mes,km:1000*(i+1),
+const km = {veiculos,linhas:veiculos.map((v,i)=>({...v,mes,km:1000*(i+1),litros:i?800:500,
+    despesa:i?120:80,diesel:i?600:400,biodiesel:100,
     motoristas:[{id:String(i+1),nome:i?'Segundo motorista':'Primeiro motorista'}]}))};
 
 function tela({consultar=false} = {}) {
@@ -177,4 +180,58 @@ test('reaproveita leituras do mesmo período, inclusive em Resultado, e atualiza
     nodes(barra(render())).find(n=>n.type==='button'&&texto(n)==='Atualizar dados').props.onClick();
     render(); await concluir();
     assert.equal(requisicoes.length,5);
+});
+
+
+test('situação das metas é compartilhada e usa o critério de cada painel',()=>{
+    const {render,abrir,painel}=tela();
+    filtro(render(),'Situação das metas').props.mudar(['dentro']);
+    assert.doesNotMatch(texto(render()),/AAA1111/);
+    for(const [aba,componente] of [['Despesas','IndicadorDespesas'],['Resultado','IndicadorResultadoFrota'],
+        ['Km e consumo','IndicadorKmConsumo']]){
+        const conteudo=painel(abrir(aba),componente);
+        assert.deepEqual([...filtro(conteudo,'Situação das metas').props.selecionados],['dentro']);
+        assert.match(texto(conteudo),/BBB2222/);
+        assert.doesNotMatch(texto(conteudo),/AAA1111/);
+    }
+    filtro(abrir('Despesas'),'Categoria de despesa').props.mudar(['Peças']);
+    const custos=painel(render(),'IndicadorDespesas');
+    assert.match(texto(custos),/AAA1111/);
+    assert.match(texto(custos),/40,00/);
+    assert.doesNotMatch(texto(custos),/BBB2222/);
+    const resultado=painel(abrir('Resultado'),'IndicadorResultadoFrota');
+    assert.match(texto(resultado),/BBB2222/);
+    assert.doesNotMatch(texto(resultado),/AAA1111/);
+});
+
+test('painel de KM exibe métricas ponderadas e cinco gráficos que respeitam a seleção da placa',()=>{
+    const {abrir,painel,render}=tela();
+    const conteudo=painel(abrir('Km e consumo'),'IndicadorKmConsumo');
+    assert.match(texto(conteudo),/Custo por km.*0,07\/km/);
+    assert.match(texto(conteudo),/Consumo médio.*2,308 km\/L/);
+    assert.match(texto(conteudo),/Total de KM rodados.*3.000 km/);
+    assert.match(texto(conteudo),/Volume de diesel abastecido.*1.000 L/);
+    const graficos=nodes(conteudo).find(n=>n.type.name==='PainelGraficosKm');
+    const painelGraficos=graficos.type(graficos.props);
+    assert.equal(nodes(painelGraficos).filter(n=>n.type==='section').length,5);
+    const custo=nodes(painelGraficos).find(n=>n.props['aria-label']==='Custo por km por veículo');
+    botaoPlaca(custo,'Filtrar por placa AAA1111','ind-km-coluna').props.onClick();
+    const filtrado=painel(render(),'IndicadorKmConsumo');
+    assert.match(texto(filtrado),/Consumo médio.*2 km\/L/);
+    assert.doesNotMatch(texto(filtrado),/BBB2222/);
+});
+
+test('KM consulta metas sob demanda e reaproveita os dados ao alternar a situação',async()=>{
+    const {render,abrir,requisicoes}=tela({consultar:true});
+    const concluir=()=>new Promise(resolve=>setImmediate(resolve));
+    await concluir();
+    abrir('Km e consumo'); await concluir();
+    assert.equal(requisicoes.length,2);
+    filtro(render(),'Situação das metas').props.mudar(['fora']);
+    render(); await concluir();
+    assert.equal(requisicoes.length,3);
+    assert.equal(requisicoes.filter(r=>r.rota.startsWith('/admin/despesas/indicador')).length,1);
+    filtro(render(),'Situação das metas').props.mudar(['dentro']);
+    render(); await concluir();
+    assert.equal(requisicoes.length,3);
 });

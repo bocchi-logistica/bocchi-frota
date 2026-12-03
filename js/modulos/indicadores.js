@@ -88,8 +88,45 @@ function botaoPlacaIndicadores(filtro, placa, rotulo = placa) {
     return React.createElement('button',{...acaoFiltroPlaca(filtro,placa,rotulo),className:'ind-placa-botao'},rotulo);
 }
 
-const FILTROS_INDICADORES_INICIAIS = {placa:[],motorista:[],tipo:[],anoFabricacao:[],situacao:[],categoria:[]};
+const FILTROS_INDICADORES_INICIAIS = {placa:[],motorista:[],tipo:[],anoFabricacao:[],situacao:[],situacaoMetas:[],categoria:[]};
 const SITUACOES_VEICULO_INDICADORES = [['ativo','Ativo'],['inativo','Inativo'],['sem','Sem situação cadastrada']];
+const SITUACOES_METAS_INDICADORES = [['dentro','Dentro da meta'],['fora','Fora da meta'],['sem','Sem meta aplicável']];
+const chavePlacaMesIndicadores = linha => linha.placa+'/'+linha.mes;
+const centavosIndicadores = valor => Math.round(valor*100);
+
+function situacaoMetaFaturamento(linha) {
+    if (linha?.meta==null) return 'sem';
+    return centavosIndicadores(linha.faturamento)>=centavosIndicadores(linha.meta) ? 'dentro' : 'fora';
+}
+
+function faturamentoDosMotoristas(linha, motorista) {
+    if (!linha || !motorista.length) return linha;
+    const grupo = (linha.motoristas || []).filter(m=>motorista.includes(m.id));
+    const soma = campo => grupo.reduce((total,m)=>total+m[campo],0);
+    return grupo.length ? {...linha,faturamento:soma('faturamento'),peso:soma('peso'),
+        cargas:soma('cargas'),motoristas:grupo} : null;
+}
+
+function metaDespesaVeiculo(linha, metas, categorias, motorista) {
+    if (!linha?.placa || motorista.length) return null;
+    const meta = metas.get(linha.tipoId);
+    const valores = categorias.length ? categorias.map(c=>meta?.categorias?.[c]) : [meta?.total];
+    return valores.every(Number.isSafeInteger) ? valores.reduce((total,v)=>total+v,0)/100 : null;
+}
+
+function situacaoMetaDespesa(linha) {
+    if (linha.meta==null) return 'sem';
+    return centavosIndicadores(linha.valorComMeta ?? linha.valor)<=centavosIndicadores(linha.meta) ? 'dentro' : 'fora';
+}
+
+function situacaoMetasFinanceiras(receita, despesas, metas, motorista) {
+    const situacaoReceita = situacaoMetaFaturamento(receita);
+    const meta = metaDespesaVeiculo(despesas[0],metas,[],motorista);
+    const situacaoDespesa = situacaoMetaDespesa({meta,valor:despesas.reduce((total,l)=>total+l.valor,0)});
+    if (situacaoReceita==='fora' || situacaoDespesa==='fora') return 'fora';
+    return situacaoReceita==='dentro' || situacaoDespesa==='dentro' ? 'dentro' : 'sem';
+}
+
 const placaIndicador = linha => linha.placa || 'sem';
 const tipoVeiculoIndicador = linha => String(linha.tipoId ?? 'sem');
 const anoVeiculoIndicador = linha => String(linha.anoFabricacao ?? 'sem');
@@ -112,6 +149,7 @@ function BarraFiltrosIndicadores({inicio,fim,setInicio,setFim,filtros,mudar,opco
         ['Tipo de veículo','tipo',opcoes.tipos],
         ['Ano de fabricação','anoFabricacao',opcoes.anos],
         ['Situação do veículo','situacao',SITUACOES_VEICULO_INDICADORES],
+        ['Situação das metas','situacaoMetas',SITUACOES_METAS_INDICADORES],
         ...(incluirCategoria ? [['Categoria de despesa','categoria',opcoes.categorias]] : [])
     ];
     const aplicados = avancados.filter(([,campo])=>filtros[campo].length).length;
@@ -169,7 +207,9 @@ function IndicadoresFrotaPesada() {
     const mesValido = mes=>/^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(mes) && mes<'9999-12';
     const periodoValido = mesValido(inicio) && mesValido(fim) && inicio<=fim && indice(fim)-indice(inicio)<12;
     const chave = [inicio,fim,revisao].join('/');
-    const fontes = paginaIndicador==='resultado' ? ['faturamento','despesas'] : [paginaIndicador];
+    const filtrarMetasKm = paginaIndicador==='km' && filtros.situacaoMetas.length>0;
+    const fontes = paginaIndicador==='resultado' ? ['faturamento','despesas'] :
+        filtrarMetasKm ? ['km','faturamento','despesas'] : [paginaIndicador];
     const atual = fonte => leituras[fonte]?.chave===chave ? leituras[fonte] : null;
 
     function atualizar() {
@@ -195,7 +235,7 @@ function IndicadoresFrotaPesada() {
                 .catch(erro=>guardar(fonte,{erro:erro.message}));
         }
         return ()=>{ativo=false;};
-    },[chave,paginaIndicador,periodoValido]);
+    },[chave,paginaIndicador,periodoValido,filtrarMetasKm]);
 
     const mudar = (campo,valores) => setFiltros(f=>({...f,[campo]:valores}));
     const filtroPlaca = {placas:filtros.placa,alternar:p=>setFiltros(f=>({...f,
@@ -217,18 +257,12 @@ function IndicadoresFrotaPesada() {
     const moeda = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format;
     const numero = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 }).format;
     const mesTexto = mes => mes.slice(5) + '/' + mes.slice(0, 4);
-    const centavos = valor => Math.round(valor * 100);
-    const estado = linha => linha.meta === null ? 'sem' : centavos(linha.faturamento) >= centavos(linha.meta) ? 'dentro' : 'fora';
+    const estado = situacaoMetaFaturamento;
     const rotulos = { dentro: 'Dentro da meta', fora: 'Fora da meta', sem: 'Sem meta válida' };
     const cores = { dentro: '#218454', fora: '#bd4237', sem: '#65747b' };
     const soma = (itens, campo) => itens.reduce((total, item) => total + item[campo], 0);
-    const porMotorista = base.flatMap(linha => {
-        if (!motorista.length) return [linha];
-        const grupo = (linha.motoristas || []).filter(m => motorista.includes(m.id));
-        return grupo.length ? [{...linha,faturamento:soma(grupo,'faturamento'),peso:soma(grupo,'peso'),
-            cargas:soma(grupo,'cargas'),motoristas:grupo}] : [];
-    });
-    const linhas = porMotorista.filter(linha=>veiculoNosFiltrosIndicadores(linha,filtros));
+    const linhas = base.map(l=>faturamentoDosMotoristas(l,motorista)).filter(l=>l &&
+        veiculoNosFiltrosIndicadores(l,filtros) && selecionaIndicador(filtros.situacaoMetas,estado(l)));
     const agrupar = campo => {
         const grupos = new Map();
         for (const linha of linhas) {
@@ -357,7 +391,22 @@ function IndicadoresFrotaPesada() {
             receita:atual('faturamento'),despesas:atual('despesas'),revisao}));
     }
     if (paginaIndicador === 'km') {
-        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorKmConsumo,{...entradaPainel,atual:atual('km')}));
+        let km = atual('km');
+        let situacoesMetas = null;
+        if (filtrarMetasKm) {
+            const faturamento = atual('faturamento');
+            const despesas = atual('despesas');
+            const erro = km?.erro || faturamento?.erro || despesas?.erro;
+            if (erro) km = {erro};
+            else if (!faturamento?.dados || !despesas?.dados) km = null;
+            else {
+                const metas = new Map((despesas.dados.metas || []).map(m=>[m.tipoId,m]));
+                situacoesMetas = new Map(cruzarResultadoFrota(faturamento.dados.linhas,despesas.dados.linhas)
+                    .map(l=>[l.id,situacaoMetasFinanceiras(faturamentoDosMotoristas(l.receita,motorista),l.despesas,metas,motorista)]));
+            }
+        }
+        return h('section',{className:'ind-conteudo'},estilo,navegacao,
+            h(IndicadorKmConsumo,{...entradaPainel,atual:km,situacoesMetas}));
     }
 
     function grafico(titulo, itens, campo, formato, porPlaca = false) {
@@ -543,17 +592,10 @@ function IndicadorDespesas({ filtros,filtroPlaca,barraFiltros,periodoValido:vali
     const [ordem,setOrdem] = React.useState('desc');
     const base = atual?.dados?.linhas || [];
     const metas = new Map((atual?.dados?.metas || []).map(m=>[m.tipoId,m]));
-    const contexto = base.filter(l=>veiculoNosFiltrosIndicadores(l,filtros) &&
+    const contextoBase = base.filter(l=>veiculoNosFiltrosIndicadores(l,filtros) &&
         selecionaIndicador(motorista,l.motoristaId));
-    const linhas = despesa.length ? contexto.filter(l=>despesa.includes(l.despesa)) : contexto;
+    const candidatas = despesa.length ? contextoBase.filter(l=>despesa.includes(l.despesa)) : contextoBase;
     const soma = itens => itens.reduce((v,l)=>v+l.valor,0);
-    const total = soma(linhas);
-    const totalContexto = soma(contexto);
-    const percentual = new Intl.NumberFormat('pt-BR', {
-        style:'percent',minimumFractionDigits:1,maximumFractionDigits:2
-    }).format;
-    const participacao = valor => Math.round(Math.abs(totalContexto)*100) > 0
-        ? percentual(valor/totalContexto) : '—';
     function agrupar(itens, chave) {
         const grupos = new Map();
         for (const linha of itens) {
@@ -563,19 +605,25 @@ function IndicadorDespesas({ filtros,filtroPlaca,barraFiltros,periodoValido:vali
         }
         return grupos;
     }
-    function metaDaLinha(linha, categorias) {
-        if (!linha.placa || motorista.length) return null;
-        const meta = metas.get(linha.tipoId);
-        const valores = categorias.length ? categorias.map(c=>meta?.categorias?.[c]) : [meta?.total];
-        return valores.every(Number.isSafeInteger) ? valores.reduce((s,v)=>s+v,0)/100 : null;
-    }
     function consolidarPlacaMes(itens, categorias) {
-        return [...agrupar(itens,l=>l.placa+'/'+l.mes).values()].map(grupo=>({
-            ...grupo[0], valor:soma(grupo), meta:metaDaLinha(grupo[0],categorias),
+        return [...agrupar(itens,chavePlacaMesIndicadores).values()].map(grupo=>({
+            ...grupo[0], valor:soma(grupo), meta:metaDespesaVeiculo(grupo[0],metas,categorias,motorista),
             quantidade:grupo.reduce((n,l)=>n+l.quantidade,0)
         }));
     }
-    const placasMes = consolidarPlacaMes(linhas,despesa);
+    const placasMes = consolidarPlacaMes(candidatas,despesa)
+        .filter(l=>selecionaIndicador(filtros.situacaoMetas,situacaoMetaDespesa(l)));
+    const chavesFiltradas = new Set(placasMes.map(chavePlacaMesIndicadores));
+    const corresponde = l=>chavesFiltradas.has(chavePlacaMesIndicadores(l));
+    const linhas = filtros.situacaoMetas.length ? candidatas.filter(corresponde) : candidatas;
+    const contexto = filtros.situacaoMetas.length ? contextoBase.filter(corresponde) : contextoBase;
+    const total = soma(linhas);
+    const totalContexto = soma(contexto);
+    const percentual = new Intl.NumberFormat('pt-BR', {
+        style:'percent',minimumFractionDigits:1,maximumFractionDigits:2
+    }).format;
+    const participacao = valor => Math.round(Math.abs(totalContexto)*100) > 0
+        ? percentual(valor/totalContexto) : '—';
     const veiculosMes = placasMes.filter(l=>l.placa);
     function comparar(itens, media) {
         const divisor = media ? itens.length : 1;
@@ -611,7 +659,7 @@ function IndicadorDespesas({ filtros,filtroPlaca,barraFiltros,periodoValido:vali
         conta,conta,itens[0].descricao || '—',moedaDespesa(soma(itens)),
         h('span',{className:'muted'},'NÃO CADASTRADO')
     ]);
-    const situacao = l=>l.meta===null ? null : Math.round((l.valorComMeta ?? l.valor)*100)<=Math.round(l.meta*100);
+    const situacao = l=>l.meta===null ? null : situacaoMetaDespesa(l)==='dentro';
     const cor = l=>situacao(l)===null ? '#65747b' : situacao(l) ? '#218454' : '#bd4237';
     function grafico(titulo,itens,{exibirParticipacao = false,porPlaca = false} = {}) {
         const max = Math.max(1,...itens.map(l=>Math.abs(l.valor)));
@@ -655,6 +703,8 @@ function IndicadorDespesas({ filtros,filtroPlaca,barraFiltros,periodoValido:vali
             }`),
         h('header',{className:'ind-cabecalho'},h('h2',null,'Despesas da frota')),
         barraFiltros,
+        motorista.length>0 && filtros.situacaoMetas.length>0 && h('p',{className:'muted'},
+            'As metas de despesas são por veículo. No recorte por motorista, a situação é “Sem meta aplicável”.'),
         !valido && h('p',{role:'alert'},'Selecione um intervalo válido de até 12 competências.'),
         valido && !atual && h('p',{role:'status'},'Carregando despesas…'),
         atual?.erro && h('p',{role:'alert',className:'erro-box'},atual.erro),

@@ -1,7 +1,7 @@
 function cruzarResultadoFrota(receitas, despesas) {
     const grupos = new Map();
     function grupo(linha) {
-        const id = linha.placa + '/' + linha.mes;
+        const id = chavePlacaMesIndicadores(linha);
         if (!grupos.has(id)) grupos.set(id, {
             id, placa: linha.placa, mes: linha.mes, tipo: '', tipoId: null, anoFabricacao: null, ativo: null, receita: null, despesas: []
         });
@@ -54,22 +54,18 @@ function IndicadorResultadoFrota({inicio,fim,filtros,filtroPlaca,barraFiltros,pe
     const moeda = moedaDespesa;
     const percentual = new Intl.NumberFormat('pt-BR',{style:'percent',minimumFractionDigits:1,maximumFractionDigits:2}).format;
     const formatarMargem = valor => valor===null?'—':percentual(valor);
-    const selecaoMotoristas = new Set(motoristas);
+    const metas = new Map((despesas?.dados?.metas || []).map(m=>[m.tipoId,m]));
     const estados = [['positivo','Positivo'],['negativo','Negativo'],['zerado','Zerado']];
     const estado = valor => Math.round(valor*100)>0?'positivo':Math.round(valor*100)<0?'negativo':'zerado';
     const cor = valor => ({positivo:'#218454',negativo:'#bd4237',zerado:'#65747b'})[estado(valor)];
     const rotuloEstado = valor => estados.find(([id])=>id===estado(valor))[1];
     const linhas = base.filter(l=>veiculoNosFiltrosIndicadores(l,filtros))
         .flatMap(l=>{
-            let receita = l.receita;
-            let despesas = l.despesas;
-            if (selecaoMotoristas.size) {
-                const grupo = (receita?.motoristas || []).filter(m=>selecaoMotoristas.has(m.id));
-                receita = grupo.length ? {...receita,motoristas:grupo,
-                    faturamento:grupo.reduce((s,m)=>s+m.faturamento,0),peso:grupo.reduce((s,m)=>s+m.peso,0)} : null;
-                despesas = despesas.filter(d=>selecaoMotoristas.has(d.motoristaId));
-            }
+            const receita = faturamentoDosMotoristas(l.receita,motoristas);
+            const despesas = motoristas.length ? l.despesas.filter(d=>motoristas.includes(d.motoristaId)) : l.despesas;
             if (!receita && !despesas.length) return [];
+            if (filtros.situacaoMetas.length &&
+                !filtros.situacaoMetas.includes(situacaoMetasFinanceiras(receita,despesas,metas,motoristas))) return [];
             const faturamento = receita?.faturamento ?? 0;
             const despesa = despesas.reduce((s,d)=>s+d.valor,0);
             const resultado = faturamento-despesa;
@@ -141,6 +137,8 @@ function IndicadorResultadoFrota({inicio,fim,filtros,filtroPlaca,barraFiltros,pe
         h('header',{className:'ind-cabecalho'},h('h2',null,'Resultado da frota pesada'),
             valido && h('span',{className:'ind-periodo'},competenciaDespesa(inicio)+' — '+competenciaDespesa(fim))),
         barraFiltros,
+        carregado && filtros.situacaoMetas.length>0 && h('p',{className:'muted'},
+            'Situação das metas por placa e mês. Uma meta de faturamento ou de despesas fora do limite classifica o mês como fora da meta.'),
         !valido && h('p',{role:'alert',className:'aviso-box'},'Selecione um intervalo válido de até 12 competências.'),
         valido && !carregado && !erro && h('p',{role:'status'},'Carregando resultado…'),
         erro && h('p',{role:'alert',className:'erro-box'},erro),
