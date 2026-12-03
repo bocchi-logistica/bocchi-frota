@@ -65,8 +65,8 @@ function IndicadorKmConsumo() {
         h('div',{className:'ind-cabecalho'},
             h('div',null,h('h2',null,'Km e consumo da frota pesada'),h('p',null,'Quilometragem, abastecimentos e custo de combustível por competência.')),
             dados?.podeEditar && h('div',{className:'row',style:{flexWrap:'wrap',gap:8}},
-                h('button',{className:'btn btn-s',type:'button',onClick:()=>abrir('odometro')},'Registrar odômetro'),
-                h('button',{className:'btn btn-p',type:'button',onClick:()=>abrir('ajuste')},'Ajustar KM e consumo'))),
+                h('button',{className:'btn btn-s btn-sm',type:'button',onClick:()=>abrir('odometro')},'Registrar odômetro'),
+                h('button',{className:'btn btn-p btn-sm',type:'button',onClick:()=>abrir('ajuste')},'Ajustar KM e consumo'))),
         h('div',{className:'card ind-filtros-card'},
             h('div',{className:'ind-filtros-principais'},
                 h('label',null,'Competência inicial',h('input',{type:'month',value:inicio,onChange:e=>setInicio(e.target.value)})),
@@ -107,7 +107,8 @@ function JanelaIndicadorKm({ titulo, fechar, children }) {
     const ref = React.useRef(null);
     React.useEffect(()=>{ref.current.showModal();},[]);
     return h('dialog',{ref,onCancel:e=>{e.preventDefault();fechar();},'aria-label':titulo,
-        style:{border:'1px solid var(--linha)',borderRadius:14,padding:0,width:'min(880px,94vw)',maxHeight:'90vh'}},
+        style:{position:'fixed',inset:0,margin:'auto',border:'1px solid var(--linha)',borderRadius:14,
+            padding:0,width:'min(880px,94vw)',maxHeight:'90dvh'}},
         h('section',{className:'card',style:{display:'grid',gap:14}},
             h('div',{className:'ind-cabecalho'},h('h2',null,titulo),
                 h('button',{type:'button',className:'btn btn-s btn-sm',onClick:fechar},'Fechar')),children));
