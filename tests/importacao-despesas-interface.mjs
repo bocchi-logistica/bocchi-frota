@@ -15,7 +15,7 @@ const planilha = [colunas,
     lancamento('01/09/2026',200,'VEICULOS PESADOS',300),
     lancamento('01/10/2026',302,'VEICULO PLACA IZD 7A08',400)];
 
-function iniciarTela() {
+function iniciarTela(responder) {
     const estados = [];
     const enviados = [];
     let cursor = 0;
@@ -31,9 +31,9 @@ function iniciarTela() {
     const XLSX = {read:linhas=>({SheetNames:['CUSTOS'],Sheets:{CUSTOS:linhas}}),utils:{sheet_to_json:v=>v}};
     const ApiService = {_req:async (metodo,rota,dados)=>{
         enviados.push({metodo,rota,dados});
-        return {novas:dados.linhas.length,repetidas:0};
+        return responder ? responder(metodo,rota,dados) : {novas:dados.linhas.length,repetidas:0};
     }};
-    const ctx = vm.createContext({React,useState,XLSX,ApiService});
+    const ctx = vm.createContext({React,useState,XLSX,ApiService,Modal(){}});
     vm.runInContext(fonte,ctx);
     const render = () => {
         cursor = 0;
@@ -94,4 +94,33 @@ test('controles em lote e novo arquivo restauram a seleção de placas', async()
     await carregar(planilha);
     assert.equal(campo(render(),'TQO0H10').props.checked,true);
     assert.equal(campo(render(),'Incluir despesas sem placa').props.checked,true);
+});
+
+
+test('sincronização só aplica após exibir a prévia de meses, placas e retiradas', async()=>{
+    const resumo={entradas:1,valorEntradas:100,alteracoes:0,diferencaAlteracoes:0,retiradas:1,valorRetiradas:200,
+        mantidas:0,valorAtual:200,valorNovo:100,porMes:[{mes:'2026-09',entradas:1,alteracoes:0,retiradas:1,valorNovo:100}]};
+    const {render,carregar,enviados}=iniciarTela((_metodo,_rota,body)=>body.acao==='prever' ?
+        {escopo:body,resumo,assinatura:'assinatura-da-previa'} : {aplicada:true,resumo});
+    await carregar(planilha);
+    campo(render(),'09/2026').props.onChange();
+    campo(render(),'Incluir despesas sem placa').props.onChange({target:{checked:false}});
+    campo(render(),'TQO0H10').props.onChange({target:{checked:false}});
+
+    await botao(render(),'Sincronizar competências').props.onClick();
+    assert.equal(enviados.length,1);
+    assert.equal(enviados[0].dados.acao,'prever');
+    assert.equal(enviados[0].dados.incluirSemPlaca,false);
+    assert.deepEqual([...enviados[0].dados.meses],['2026-09']);
+    assert.deepEqual([...enviados[0].dados.placasArquivo],['IZD7A08','TQO0H10']);
+    assert.deepEqual([...enviados[0].dados.placasSelecionadas],['IZD7A08']);
+    assert.deepEqual(Array.from(enviados[0].dados.linhas,l=>l.valor),[100]);
+    assert.ok(nos(render()).some(n=>n.props.titulo==='Prévia da sincronização'));
+    assert.match(texto(render()),/Placas desmarcadas.*TQO0H10/);
+
+    await botao(render(),'Aplicar sincronização').props.onClick();
+    assert.equal(enviados.length,2);
+    assert.equal(enviados[1].dados.acao,'aplicar');
+    assert.equal(enviados[1].dados.assinatura,'assinatura-da-previa');
+    assert.match(texto(render()),/Sincronização concluída/);
 });
