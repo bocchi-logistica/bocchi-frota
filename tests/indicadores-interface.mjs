@@ -237,9 +237,13 @@ test('painel de KM exibe métricas ponderadas e cinco gráficos que respeitam a 
     assert.match(texto(conteudo),/Volume de diesel abastecido.*1.000 L/);
     const graficos=nodes(conteudo).find(n=>n.type.name==='PainelGraficosKm');
     const painelGraficos=graficos.type(graficos.props);
-    assert.equal(nodes(painelGraficos).filter(n=>n.type==='section').length,5);
+    const recolhiveis=nodes(painelGraficos).filter(n=>n.type==='details');
+    assert.equal(recolhiveis.length,5);
+    assert.ok(recolhiveis.every(n=>!n.props.open && n.children[0].type==='summary'));
+    const conferencia=nodes(conteudo).find(n=>n.type==='details'&&texto(n.children[0]).startsWith('Conferir por placa e mês'));
+    assert.ok(conferencia && !conferencia.props.open);
     const custo=nodes(painelGraficos).find(n=>n.props['aria-label']==='Custo por km por veículo');
-    botaoPlaca(custo,'Filtrar por placa AAA1111','ind-km-coluna').props.onClick();
+    botaoPlaca(custo,'Filtrar por placa AAA1111','ind-grafico-linha').props.onClick();
     const filtrado=painel(render(),'IndicadorKmConsumo');
     assert.match(texto(filtrado),/Consumo médio.*2 km\/L/);
     assert.doesNotMatch(texto(filtrado),/BBB2222/);
@@ -261,15 +265,15 @@ test('KM usa as suas próprias metas sem novas consultas ao alternar a situaçã
 });
 
 
-test('metas de KM colorem custo e consumo de forma independente e preservam os valores padrão',()=>{
+test('metas de KM colorem custo e consumo de forma independente com legenda comum',()=>{
     const {abrir,painel}=tela();
     const kmPainel=painel(abrir('Km e consumo'),'IndicadorKmConsumo');
     const graficos=nodes(kmPainel).find(n=>n.type.name==='PainelGraficosKm');
     const renderizar=linhas=>graficos.type({...graficos.props,linhas});
     const medir=(graficosRenderizados,titulo)=>{
         const bloco=nodes(graficosRenderizados).find(n=>n.props['aria-label']===titulo);
-        const ponto=botaoPlaca(bloco,'Filtrar por placa AAA1111','ind-km-coluna');
-        return {cor:nodes(ponto).find(n=>n.props.className==='ind-km-preenchimento').props.style.background,
+        const ponto=botaoPlaca(bloco,'Filtrar por placa AAA1111','ind-grafico-linha');
+        return {cor:nodes(ponto).find(n=>n.props.className==='ind-barra').children[0].props.style.background,
             titulo:ponto.props.title};
     };
     const comMetas=renderizar(graficos.props.linhas);
@@ -278,6 +282,8 @@ test('metas de KM colorem custo e consumo de forma independente e preservam os v
     assert.equal(medir(comMetas,'Consumo médio por veículo').cor,'#bd4237');
     assert.match(medir(comMetas,'Consumo médio por veículo').titulo,/Fora da meta/);
     const semMetas=renderizar(graficos.props.linhas.map(l=>({...l,metaCustoCentavos:null,metaConsumoMilesimos:null})));
-    assert.equal(medir(semMetas,'Custo por km por veículo').cor,'#315b83');
-    assert.equal(medir(semMetas,'Consumo médio por veículo').cor,'#24755b');
+    assert.equal(medir(semMetas,'Custo por km por veículo').cor,'#65747b');
+    assert.equal(medir(semMetas,'Consumo médio por veículo').cor,'#65747b');
+    const legenda=nodes(semMetas).find(n=>n.props.className==='ind-legenda');
+    assert.match(texto(legenda),/Dentro da meta.*Fora da meta.*Sem meta aplicável/);
 });
