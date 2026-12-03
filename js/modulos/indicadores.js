@@ -248,13 +248,16 @@ function IndicadoresFrotaPesada() {
     if (paginaIndicador === 'despesas') {
         return h('section', {className:'ind-conteudo'}, estilo, navegacao, h(IndicadorDespesas));
     }
+    if (paginaIndicador === 'resultado') {
+        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorResultadoFrota));
+    }
     if (paginaIndicador !== 'faturamento') {
-        const planos = {
-            km:{titulo:'Quilometragem e consumo',texto:'Aguardando a base de quilometragem e abastecimentos para calcular os indicadores.',
-                itens:[['Quilometragem','Km rodados por placa e mês.'],['Consumo','Litros abastecidos, km/L e evolução do consumo.'],['Custo por km','Despesas e combustível divididos pelos km do mesmo período.']]},
-            resultado:{titulo:'Resultado da frota pesada',texto:'Estrutura prevista conforme o dashboard de resultado final. O resultado depende da conciliação de receitas e despesas na mesma competência.',
-                itens:[['Resultado financeiro','Receita, despesas, resultado e margem percentual.'],['Resultado por veículo','Comparação entre receita e despesa por placa, ano de fabricação e competência.'],['Evolução e custo por tonelada','Receita e despesa por tonelada e evolução mensal do resultado.']]}
-        }, plano = planos[paginaIndicador];
+        const plano = {
+            titulo:'Quilometragem e consumo',
+            texto:'Aguardando a base de quilometragem e abastecimentos para calcular os indicadores.',
+            itens:[['Quilometragem','Km rodados por placa e mês.'],['Consumo','Litros abastecidos, km/L e evolução do consumo.'],
+                ['Custo por km','Despesas e combustível divididos pelos km do mesmo período.']]
+        };
         return h('section',{className:'ind-conteudo'},estilo,navegacao,h('div',{className:'card'},
             h('h2',null,plano.titulo),h('p',{className:'muted',style:{marginTop:8}},plano.texto)),
             h('div',{className:'ind-roteiro'},plano.itens.map(([titulo,texto]) => h('div',{key:titulo,className:'card'},h('h3',null,titulo),h('p',{style:{marginTop:8}},texto)))));
