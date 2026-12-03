@@ -715,6 +715,30 @@ th.td-num{text-align:right}
 .premiacao-auditoria-linha>strong{overflow-wrap:anywhere}
 .premiacao-auditoria-linha>.tag{justify-self:start}
 .premiacao-auditoria-acoes{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.premiacao-perguntas{display:grid;gap:18px}
+.premiacao-perguntas-barra{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:flex-end;gap:10px 16px;flex-wrap:wrap;background:var(--branco);border:1px solid var(--linha);border-radius:12px;padding:12px 14px}
+.premiacao-perguntas-busca{flex:1 1 260px;max-width:420px;min-width:0}
+.premiacao-perguntas-busca input{display:block;margin-top:5px}
+.premiacao-perguntas-busca p,.premiacao-perguntas-salvar span,.premiacao-perguntas-mensagem{font-size:13px}
+.premiacao-perguntas-salvar{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px 12px}
+.premiacao-perguntas-mensagem{flex-basis:100%;margin:0}
+.premiacao-perguntas-grupo h3{font-size:15px;color:var(--mata);margin-bottom:8px}
+.premiacao-perguntas-item+.premiacao-perguntas-item{border-top:1px solid var(--linha)}
+.premiacao-perguntas-linha{width:100%;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:8px 16px;padding:9px 14px;text-align:left;color:var(--tinta);font-size:14px}
+.premiacao-perguntas-linha:hover,.premiacao-perguntas-linha[aria-expanded=true]{background:#edf5ef}
+.premiacao-perguntas-linha:focus-visible{outline:2px solid var(--folha);outline-offset:-3px}
+.premiacao-perguntas-linha strong{overflow-wrap:anywhere}
+.premiacao-perguntas-detalhes{display:grid;grid-template-columns:62px minmax(64px,auto) 18px;align-items:center;gap:8px;font-size:12px;white-space:nowrap}
+.premiacao-perguntas-detalhes .tag{justify-self:start}
+.premiacao-perguntas-seta{font-size:19px;color:var(--mata);text-align:center;line-height:1}
+.premiacao-perguntas-linha[aria-expanded=true] .premiacao-perguntas-seta{transform:rotate(180deg)}
+.premiacao-perguntas-editor{display:grid;grid-template-columns:minmax(0,1fr) 108px auto;align-items:end;gap:10px 12px;padding:14px;background:#f7f8f5}
+.premiacao-perguntas-editor label{margin:0}
+.premiacao-perguntas-editor :is(input,textarea){display:block;margin-top:5px}
+.premiacao-perguntas-descricao{grid-column:1/-1}
+.premiacao-perguntas-editor .premiacao-perguntas-ativa{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 8px;text-transform:none;letter-spacing:0;color:var(--tinta)}
+.premiacao-perguntas-ativa input{width:18px;height:18px;margin:0;accent-color:var(--mata)}
+.premiacao-perguntas-consulta{padding:12px 14px;color:var(--cinza);white-space:pre-wrap;overflow-wrap:anywhere}
 .premiacao-auditoria-dialogo{width:min(900px,calc(100% - 32px));max-width:none;max-height:calc(100dvh - 32px);margin:auto;border:0;border-radius:16px;padding:0;color:var(--tinta);background:var(--branco);overflow:hidden}
 .premiacao-auditoria-dialogo[open]{display:flex;flex-direction:column}
 .premiacao-auditoria-dialogo::backdrop{background:rgba(20,30,24,.55)}
@@ -755,6 +779,15 @@ th.td-num{text-align:right}
 .premiacao-conferencia-linha>:last-child{grid-column:2;grid-row:1/3}
 .premiacao-auditoria-linha{grid-template-columns:1fr auto;gap:6px 8px}
 .premiacao-auditoria-linha .premiacao-auditoria-acoes{grid-column:1/-1;justify-content:flex-start}
+.premiacao-perguntas-barra{gap:8px;padding:10px}
+.premiacao-perguntas-busca{max-width:none}
+.premiacao-perguntas-salvar{margin-left:auto}
+.premiacao-perguntas-salvar .btn{padding:9px 12px}
+.premiacao-perguntas-linha{position:relative;align-items:flex-start;flex-direction:column;padding:10px 38px 10px 12px;gap:3px}
+.premiacao-perguntas-detalhes{grid-template-columns:auto auto}
+.premiacao-perguntas-seta{position:absolute;right:14px;top:15px}
+.premiacao-perguntas-editor{grid-template-columns:96px minmax(0,1fr);padding:10px}
+.premiacao-perguntas-editor label:first-child{grid-column:1/-1}
 .premiacao-auditoria-dialogo{width:100%;max-height:100dvh;margin:auto auto 0;border-radius:14px 14px 0 0}
 .premiacao-auditoria-dialogo-topo,.premiacao-auditoria-dialogo-corpo,.premiacao-auditoria-dialogo-rodape{padding-left:12px;padding-right:12px}
 }
@@ -773,7 +806,7 @@ th.td-num{text-align:right}
 <script src="/js/modulos/agendamentos.js?v=2.8.68-homolog-security"></script>
 <script src="/js/modulos/sinistros.js?v=2.8.68-homolog-security"></script>
 <script src="/js/modulos/contestacoes.js?v=2.8.68-homolog-security"></script>
-<script src="/js/modulos/premiacao.js?v=2.8.87-homolog-premiacao"></script>
+<script src="/js/modulos/premiacao.js?v=2.8.88-homolog-auditoria"></script>
 <script src="/js/modulos/fechamento-rh.js?v=2.8.68-homolog-security"></script>
 <script src="/js/modulos/importacao.js?v=2.8.72-homolog-despesas"></script>
 <script src="/js/modulos/cargas-motorista.js?v=2.8.68-homolog-security"></script>
@@ -781,7 +814,7 @@ th.td-num{text-align:right}
 <script src="/js/modulos/indicadores-resultado.js?v=2.8.87-homolog-premiacao"></script>
 <script src="/js/modulos/indicadores-km.js?v=2.8.87-homolog-premiacao"></script>
 <script src="/js/modulos/cadastros.js?v=2.8.74-homolog-metas-despesas"></script>
-<script src="/app.js?v=2.8.87-homolog-premiacao"></script>
+<script src="/app.js?v=2.8.88-homolog-auditoria"></script>
 </body>
 </html>
 

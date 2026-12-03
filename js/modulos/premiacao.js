@@ -269,11 +269,90 @@ async function imprimirAuditoria(linha, competencia, janela) {
     botao.onclick = () => janela.print();
 }
  
+function CadastroPerguntasAuditoria({ modelo, editar, rota }) {
+    const h = React.createElement;
+    const [originais, setOriginais] = useState(modelo.perguntas);
+    const [perguntas, setPerguntas] = useState(modelo.perguntas);
+    const [aberta, setAberta] = useState(null);
+    const [busca, setBusca] = useState('');
+    const [mensagem, setMensagem] = useState('');
+    const [salvando, setSalvando] = useState(false);
+    const alteradas = perguntas.filter((p, i) => p !== originais[i] &&
+        ['titulo', 'descricao', 'peso', 'ativa'].some(campo => p[campo] !== originais[i][campo])).length;
+    const termo = normalizar(busca);
+    const visiveis = perguntas.filter(p => p.id === aberta || normalizar(p.titulo + ' ' + p.descricao).includes(termo));
+    const grupos = [
+        ['Retornos automáticos', visiveis.filter(p => p.tipo !== 'MANUAL')],
+        ['Perguntas manuais', visiveis.filter(p => p.tipo === 'MANUAL')]
+    ];
+    const alterar = (id, campo, valor) => {
+        setMensagem('');
+        setPerguntas(lista => lista.map(p => p.id === id ? { ...p, [campo]: valor } : p));
+    };
+    const salvar = async () => {
+        const invalida = perguntas.find(p => !p.titulo.trim() || !p.descricao.trim() || !Number.isInteger(p.peso) || p.peso < 1 || p.peso > 100);
+        if (invalida) {
+            setBusca('');
+            setAberta(invalida.id);
+            setMensagem('Revise a pergunta ' + invalida.ordem + '. Preencha título e descrição e informe um peso inteiro de 1 a 100.');
+            return;
+        }
+        if (!perguntas.some(p => p.ativa)) {
+            setMensagem('Mantenha pelo menos uma pergunta ativa.');
+            return;
+        }
+        setSalvando(true);
+        setMensagem('');
+        try {
+            const resultado = await ApiService._req('PATCH', rota, { perguntas });
+            setPerguntas(resultado.modelo.perguntas);
+            setOriginais(resultado.modelo.perguntas);
+            setMensagem('Cadastro atualizado.');
+        } catch (erro) {
+            setMensagem(erro.message);
+        } finally {
+            setSalvando(false);
+        }
+    };
+    return h('section', { className: 'premiacao-perguntas', 'aria-label': 'Cadastro de perguntas' },
+        h('div', { className: 'premiacao-perguntas-barra' },
+            h('div', { className: 'premiacao-perguntas-busca' },
+                h('label', null, 'Buscar pergunta', h('input', { type: 'search', value: busca, onChange: e => { setBusca(e.target.value); setAberta(null); } })),
+                h('p', { className: 'muted' }, perguntas.filter(p => p.ativa).length, ' de ', perguntas.length, ' ativas · Notas ', modelo.notas.join(', '))),
+            editar && h('div', { className: 'premiacao-perguntas-salvar' },
+                alteradas > 0 && h('span', { className: 'muted' }, alteradas, alteradas === 1 ? ' pergunta alterada' : ' perguntas alteradas'),
+                h('button', { type: 'button', className: 'btn btn-p', disabled: salvando || !alteradas, onClick: salvar }, salvando ? 'Salvando…' : 'Salvar cadastro')),
+            mensagem && h('p', { className: 'premiacao-perguntas-mensagem', role: 'status' }, mensagem)),
+        !visiveis.length && h('p', { className: 'muted' }, 'Nenhuma pergunta encontrada.'),
+        grupos.filter(([, itens]) => itens.length).map(([titulo, itens]) => h('section', { key: titulo, className: 'premiacao-perguntas-grupo' },
+            h('h3', null, titulo),
+            h('ul', { className: 'premiacao-auditoria-lista' }, itens.map(p => {
+                const expandida = aberta === p.id;
+                const painelId = 'cadastro-pergunta-auditoria-' + p.id;
+                return h('li', { key: p.id, className: 'premiacao-perguntas-item' },
+                    h('button', { type: 'button', className: 'premiacao-perguntas-linha', 'aria-expanded': expandida, 'aria-controls': painelId, onClick: () => setAberta(expandida ? null : p.id) },
+                        h('strong', null, p.ordem, '. ', p.titulo || 'Título pendente'),
+                        h('span', { className: 'premiacao-perguntas-detalhes' },
+                            h('span', { className: 'muted' }, 'Peso ', p.peso || '—'),
+                            h('span', { className: 'tag ' + (p.ativa ? 'tag-ok' : 'tag-neutro') }, p.ativa ? 'Ativa' : 'Inativa'),
+                            h('span', { className: 'premiacao-perguntas-seta', 'aria-hidden': true }, '⌄'))),
+                    h('div', { id: painelId, hidden: !expandida }, expandida && (editar ?
+                        h('div', { className: 'premiacao-perguntas-editor' },
+                            h('label', null, 'Título', h('input', { disabled: salvando, maxLength: 160, value: p.titulo, onChange: e => alterar(p.id, 'titulo', e.target.value) })),
+                            h('label', null, 'Peso', h('input', { type: 'number', min: 1, max: 100, step: 1, disabled: salvando, value: p.peso, onChange: e => alterar(p.id, 'peso', e.target.value === '' ? '' : Number(e.target.value)) })),
+                            h('label', { className: 'premiacao-perguntas-ativa' },
+                                h('input', { type: 'checkbox', checked: p.ativa, disabled: salvando, onChange: e => alterar(p.id, 'ativa', e.target.checked) }), 'Pergunta ativa'),
+                            h('div', { className: 'premiacao-perguntas-descricao' },
+                                h('label', { htmlFor: painelId + '-descricao' }, 'Descrição'),
+                                h('textarea', { id: painelId + '-descricao', rows: 3, disabled: salvando, maxLength: 2000, value: p.descricao, onChange: e => alterar(p.id, 'descricao', e.target.value) }))) :
+                        h('p', { className: 'premiacao-perguntas-consulta' }, p.descricao))));
+            })))));
+}
+
 function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar, revisao }) {
     const h = React.createElement;
     const [aba, setAba] = useState('avaliacoes');
     const [base, setBase] = useState(null);
-    const [perguntas, setPerguntas] = useState([]);
     const [mensagem, setMensagem] = useState('');
     const [filtro, setFiltro] = useState('');
     const [status, setStatus] = useState('');
@@ -285,15 +364,9 @@ function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar, re
         ApiService._req('GET', rota).then(r => {
             if (!ativo) return;
             setBase(r);
-            setPerguntas(r.modelo.perguntas);
         }).catch(e => { if (ativo) setMensagem(e.message); });
         return () => { ativo = false; };
     }, [rota, aba, revisao]);
-    const alterar = (id, campo, valor) => setPerguntas(v => v.map(p => p.id === id ? { ...p, [campo]: valor } : p));
-    const salvar = async () => {
-        try { await ApiService._req('PATCH', rota, { perguntas }); setMensagem('Cadastro atualizado.'); }
-        catch (e) { setMensagem(e.message); }
-    };
     const situacoes = [['Não realizada', 'tag-pend'], ['Em preenchimento', 'tag-neutro'], ['Fechada', 'tag-ok']];
     const avaliacoes = base?.avaliacoes || [];
     const visiveis = avaliacoes.filter(l => (!status || l.status === status) && normalizar(l.motoristaNome).includes(normalizar(filtro)));
@@ -308,14 +381,7 @@ function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar, re
                 h('label', null, 'Buscar motorista', h('input', { type: 'search', value: filtro, onChange: e => setFiltro(e.target.value) }))),
         mensagem && h('p', { role: 'status' }, mensagem),
         !base && !mensagem && h('p', null, 'Carregando…'),
-        base && aba === 'perguntas' && h(React.Fragment, null,
-            perguntas.map(p => h('div', { className: 'card', key: p.id },
-                h('label', null, 'Título', h('input', { disabled: !editar, value: p.titulo, onChange: e => alterar(p.id, 'titulo', e.target.value) })),
-                h('label', null, 'Descrição', h('textarea', { disabled: !editar, value: p.descricao, onChange: e => alterar(p.id, 'descricao', e.target.value) })),
-                h('label', null, 'Peso', h('input', { type: 'number', min: 1, max: 100, disabled: !editar, value: p.peso, onChange: e => alterar(p.id, 'peso', Number(e.target.value)) })),
-                h('label', null, h('input', { type: 'checkbox', checked: p.ativa, disabled: !editar, onChange: e => alterar(p.id, 'ativa', e.target.checked) }), ' Ativa'),
-                h('p', null, 'Notas 1, 3 e 5 · ' + p.tipo))),
-            editar && h('button', { className: 'btn btn-p', onClick: salvar }, 'Salvar cadastro')),
+        base && aba === 'perguntas' && h(CadastroPerguntasAuditoria, { modelo: base.modelo, editar, rota }),
         base && aba !== 'perguntas' && h(React.Fragment, null,
             h('div', { className: 'premiacao-auditoria-status', role: 'group', 'aria-label': 'Filtrar por situação' },
                 [['', 'Todas'], ...situacoes.map(([situacao]) => [situacao, situacao])].map(([id, rotulo]) =>
