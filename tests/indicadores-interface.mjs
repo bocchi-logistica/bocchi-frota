@@ -6,7 +6,9 @@ import vm from 'node:vm';
 const ler = arquivo => readFileSync(new URL('../'+arquivo,import.meta.url),'utf8');
 const fonte = ['indicadores','indicadores-km','indicadores-resultado'].map(m=>ler('js/modulos/'+m+'.js')).join('\n');
 const app = ler('app.js');
+const identidadeSessao = app.slice(app.indexOf('function identidadeSessaoToken('),app.indexOf('let _token'));
 const apiLeituras = app.slice(app.indexOf('const ApiService = {'),app.indexOf('    async _reqRede('));
+const token = (nonce,exp) => Buffer.from(JSON.stringify({sub:1,sv:1,nonce,exp})).toString('base64url')+'.assinatura';
 const mes = '2026-01';
 const veiculos = [
     {placa:'AAA1111',tipo:'Vanderleia',tipoId:1,anoFabricacao:2025,ativo:1},
@@ -57,7 +59,7 @@ function tela({consultar=false} = {}) {
     };
     const ctx = vm.createContext({React,HOJE:'2026-01-01',URLSearchParams,Intl,structuredClone,Event,
         useAtualizacaoPortal(){},normalizarPerfil:v=>v,window:{addEventListener(){},dispatchEvent(){}},
-        _token:'sessao',_expiraSessao:'2099-01-01',mesmaSessaoToken:(a,b)=>a===b,
+        _token:token('sessao',100),_expiraSessao:'2099-01-01',atob,
         lerRede:async (metodo,rota)=>{
             requisicoes.push({metodo,rota});
             if (rota.startsWith('/cargas/me?')) return faturamento;
@@ -65,7 +67,7 @@ function tela({consultar=false} = {}) {
             return km;
         }
     });
-    vm.runInContext(ler('js/core/cache-leituras.js')+'\n'+apiLeituras+'_reqRede:lerRede };\n'+fonte,ctx);
+    vm.runInContext(ler('js/core/cache-leituras.js')+'\n'+identidadeSessao+apiLeituras+'_reqRede:lerRede };\n'+fonte,ctx);
     const render = () => {
         cursor=0; cursorEfeito=0; ativo=estados;
         return vm.runInContext('IndicadoresFrotaPesada()',ctx);
@@ -84,7 +86,9 @@ function tela({consultar=false} = {}) {
         ativo=[]; cursor=0;
         return n.type(n.props);
     };
-    return {render,abrir,painel,requisicoes};
+    const invalidar = modulo => vm.runInContext('invalidarLeiturasPortal('+JSON.stringify([modulo])+')',ctx);
+    const atualizarToken = novo => { ctx._token=novo; };
+    return {render,abrir,painel,requisicoes,invalidar,atualizarToken};
 }
 function nodes(n) {
     return n&&typeof n==='object' ? [n,...n.children.flatMap(nodes)] : [];
@@ -180,6 +184,25 @@ test('reaproveita leituras do mesmo período, inclusive em Resultado, e atualiza
     assert.equal(requisicoes.filter(r=>r.rota.includes('ateCompetencia=2026-12')).length,3);
     nodes(barra(render())).find(n=>n.type==='button'&&texto(n)==='Atualizar dados').props.onClick();
     render(); await concluir();
+    assert.equal(requisicoes.length,5);
+});
+
+test('renovação da sessão preserva as leituras e checklist invalida somente KM',async()=>{
+    const {abrir,requisicoes,invalidar,atualizarToken}=tela({consultar:true});
+    const concluir=()=>new Promise(resolve=>setImmediate(resolve));
+    await concluir();
+    abrir('Despesas'); await concluir();
+    abrir('Km e consumo'); await concluir();
+    assert.equal(requisicoes.length,3);
+    atualizarToken(token('sessao',200));
+    invalidar('checklists');
+    abrir('Resultado'); await concluir();
+    assert.equal(requisicoes.length,3);
+    abrir('Km e consumo'); await concluir();
+    assert.equal(requisicoes.length,4);
+    assert.match(requisicoes.at(-1).rota,/\/admin\/indicadores\/km/);
+    atualizarToken(token('nova-sessao',300));
+    abrir('Faturamento'); await concluir();
     assert.equal(requisicoes.length,5);
 });
 

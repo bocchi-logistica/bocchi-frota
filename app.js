@@ -14,6 +14,8 @@ function useModuloPortal(area, user, modulos) {
 function useAtualizacaoPortal(modulos, atualizar) {
     const callback = React.useRef(atualizar);
     callback.current = atualizar;
+    const modulosAtuais = React.useRef(modulos);
+    modulosAtuais.current = modulos;
     useEffect(() => {
         let ocupado = false;
         let pendente = false;
@@ -28,7 +30,7 @@ function useAtualizacaoPortal(modulos, atualizar) {
             }
         };
         const avisar = event => {
-            if (event.detail && !event.detail.some(modulo => modulos.includes(modulo))) return;
+            if (event.detail && !event.detail.some(modulo => modulosAtuais.current.includes(modulo))) return;
             pendente = true;
             executar();
         };
@@ -84,7 +86,7 @@ const CONFIG = {
     TIMEOUT_MS: 90000,
     RETRY_DELAYS_MS: [0, 10000, 30000, 120000],
     MAX_TENTATIVAS: 4,
-    VERSAO: '2.8.98-homolog-d1'
+    VERSAO: '2.8.99-homolog-leituras'
 };
 // A versão exibida no login e no título do navegador vem sempre do CONFIG.
 document.title = `Logística Bocchi — Portal do Motorista e ADM Logística (${CONFIG.VERSAO})`;
@@ -337,14 +339,17 @@ function otimizarArquivoBinario(arquivo) {
    O acesso ao banco D1 de homologação é responsabilidade exclusiva do backend.
    ========================================================================== */
 let _expiraSessao = null;
-function mesmaSessaoToken(a,b){
-    if(a===b)return true;
-    if(!a||!b)return false;
+function identidadeSessaoToken(token) {
+    if (!token) return null;
     try{
-        const ler=t=>JSON.parse(atob(t.split('.')[0].replace(/-/g,'+').replace(/_/g,'/')));
-        const x=ler(a),y=ler(b);
-        return !!x.nonce&&x.nonce===y.nonce&&x.sub===y.sub&&x.sv===y.sv;
-    }catch{return false;}
+        const {nonce,sub,sv} = JSON.parse(atob(token.split('.')[0].replace(/-/g,'+').replace(/_/g,'/')));
+        return nonce ? JSON.stringify([nonce,sub,sv]) : null;
+    }catch{return null;}
+}
+function mesmaSessaoToken(a,b){
+    if (a === b) return true;
+    const identidade = identidadeSessaoToken(a);
+    return identidade !== null && identidade === identidadeSessaoToken(b);
 }
 let _token = null;
 let _loginSessao = null; // identifica o proprietário do token atual
@@ -370,10 +375,10 @@ const ApiService = {
         const rota = caminho.split('?')[0];
         const params = new URLSearchParams(caminho.split('?')[1]);
         const modo = params.get('modo');
-        const indicador = (rota === '/cargas/me' && modo === 'indicadores') ||
-            (rota === '/admin/despesas/indicador' && modo === 'painel') ||
-            (rota === '/admin/indicadores/km' && !params.has('modo'));
-        const modulo = indicador ? 'indicadores' : rota === '/cargas/me' && !params.has('modo') ? 'cargas' :
+        const indicador = rota === '/cargas/me' && modo === 'indicadores' ? 'faturamento' :
+            rota === '/admin/despesas/indicador' && modo === 'painel' ? 'despesas' :
+            rota === '/admin/indicadores/km' && !params.has('modo') ? 'km' : null;
+        const modulo = indicador ? 'indicadores.'+indicador : rota === '/cargas/me' && !params.has('modo') ? 'cargas' :
             rota === '/premiacao/me' ? 'premiacao' : rota === '/configuracoes' ? 'configuracoes' : null;
         const ttl = modulo === 'configuracoes' ? 15000 : modulo ? 120000 : 0;
         const privada = indicador || rota === '/cargas/me' || modulo === 'premiacao';
@@ -386,7 +391,8 @@ const ApiService = {
             }
         };
         conferirSessao();
-        const resultado = await cacheLeiturasPortal.obter(token + '|' + caminho, async () => {
+        const sessao = identidadeSessaoToken(token) || token;
+        const resultado = await cacheLeiturasPortal.obter(sessao + '|' + caminho, async () => {
             const dados = await this._reqRede(metodo, caminho, corpo);
             if (!mesmaSessaoToken(token,_token)) throw new Error('Sessão alterada durante a consulta.');
             return dados;

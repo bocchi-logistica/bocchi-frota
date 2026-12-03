@@ -215,7 +215,7 @@ function IndicadoresFrotaPesada() {
         setRevisao(v=>v+1);
     }
 
-    useAtualizacaoPortal(MODULOS_ATUALIZAM_INDICADORES,()=>setRevisao(v=>v+1));
+    useAtualizacaoPortal(fontes.flatMap(fonte=>ATUALIZACOES_POR_INDICADOR[fonte]),()=>setRevisao(v=>v+1));
     React.useEffect(()=>{
         if (!periodoValido) return;
         let ativo = true;
