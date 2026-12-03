@@ -269,13 +269,14 @@ async function imprimirAuditoria(linha, competencia, janela) {
     botao.onclick = () => janela.print();
 }
  
-function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar }) {
+function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar, revisao }) {
     const h = React.createElement;
     const [aba, setAba] = useState('avaliacoes');
     const [base, setBase] = useState(null);
     const [perguntas, setPerguntas] = useState([]);
     const [mensagem, setMensagem] = useState('');
     const [filtro, setFiltro] = useState('');
+    const [status, setStatus] = useState('');
     const rota = '/admin/premiacao/auditoria?competencia=' + encodeURIComponent(competencia);
     useEffect(() => {
         let ativo = true;
@@ -287,17 +288,24 @@ function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar }) 
             setPerguntas(r.modelo.perguntas);
         }).catch(e => { if (ativo) setMensagem(e.message); });
         return () => { ativo = false; };
-    }, [rota, aba]);
+    }, [rota, aba, revisao]);
     const alterar = (id, campo, valor) => setPerguntas(v => v.map(p => p.id === id ? { ...p, [campo]: valor } : p));
     const salvar = async () => {
         try { await ApiService._req('PATCH', rota, { perguntas }); setMensagem('Cadastro atualizado.'); }
         catch (e) { setMensagem(e.message); }
     };
-    return h('section', { className: 'card' },
-        h('h2', null, 'Auditoria Interna'),
-        h('div', { className: 'subtabs' }, [['avaliacoes', 'Avaliações'], ['perguntas', 'Cadastro de perguntas'], ['relatorios', 'Relatórios']].map(([id, titulo]) =>
-            h('button', { key: id, className: 'subtab' + (aba === id ? ' on' : ''), onClick: () => setAba(id) }, titulo))),
-        aba === 'perguntas' ? h('p', { className: 'muted' }, 'Modelo geral da auditoria, usado nas novas avaliações de qualquer competência.') : h('label', null, 'Competência', h('input', { type: 'month', value: competencia, onChange: e => e.target.value && setCompetencia(e.target.value) })),
+    const situacoes = [['Não realizada', 'tag-pend'], ['Em preenchimento', 'tag-neutro'], ['Fechada', 'tag-ok']];
+    const avaliacoes = base?.avaliacoes || [];
+    const visiveis = avaliacoes.filter(l => (!status || l.status === status) && normalizar(l.motoristaNome).includes(normalizar(filtro)));
+    return h('section', { className: 'card premiacao-auditoria' },
+        h('div', { className: 'premiacao-metas-cabecalho' },
+            h('h2', null, 'Auditoria Interna'),
+            h('div', { className: 'subtabs', role: 'group', 'aria-label': 'Auditoria Interna' }, [['avaliacoes', 'Avaliações'], ['perguntas', 'Cadastro de perguntas'], ['relatorios', 'Relatórios']].map(([id, titulo]) =>
+                h('button', { key: id, type: 'button', className: 'subtab' + (aba === id ? ' on' : ''), 'aria-pressed': aba === id, onClick: () => setAba(id) }, titulo)))),
+        aba === 'perguntas' ? h('p', { className: 'muted' }, 'Modelo geral da auditoria, usado nas novas avaliações de qualquer competência.') :
+            h('div', { className: 'premiacao-filtros' },
+                h('label', null, 'Competência', h('input', { type: 'month', value: competencia, onChange: e => e.target.value && setCompetencia(e.target.value) })),
+                h('label', null, 'Buscar motorista', h('input', { type: 'search', value: filtro, onChange: e => setFiltro(e.target.value) }))),
         mensagem && h('p', { role: 'status' }, mensagem),
         !base && !mensagem && h('p', null, 'Carregando…'),
         base && aba === 'perguntas' && h(React.Fragment, null,
@@ -309,12 +317,16 @@ function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar }) 
                 h('p', null, 'Notas 1, 3 e 5 · ' + p.tipo))),
             editar && h('button', { className: 'btn btn-p', onClick: salvar }, 'Salvar cadastro')),
         base && aba !== 'perguntas' && h(React.Fragment, null,
-            h('label', null, 'Motorista', h('input', { value: filtro, onChange: e => setFiltro(e.target.value) })),
-            aba === 'relatorios' && h('p', { className: 'muted' }, 'Acompanhamento mensal das avaliações.'),
-            base.avaliacoes.filter(l => l.motoristaNome.toLowerCase().includes(filtro.toLowerCase())).map(l =>
-                h('div', { className: 'card row', key: l.motoristaId },
-                    h('strong', null, l.motoristaNome), h('span', null, l.status),
-                    h('button', { className: 'btn btn-s', onClick: () => abrir(l) }, aba === 'relatorios' || !editar ? 'Consultar' : 'Abrir avaliação'),
+            h('div', { className: 'premiacao-auditoria-status', role: 'group', 'aria-label': 'Filtrar por situação' },
+                [['', 'Todas'], ...situacoes.map(([situacao]) => [situacao, situacao])].map(([id, rotulo]) =>
+                    h('button', { key: rotulo, type: 'button', className: 'subtab' + (status === id ? ' on' : ''), 'aria-pressed': status === id, onClick: () => setStatus(id) },
+                        rotulo, ' ', h('b', null, id ? avaliacoes.filter(l => l.status === id).length : avaliacoes.length)))),
+            visiveis.length ? h('ul', { className: 'premiacao-auditoria-lista' }, visiveis.map(l =>
+                h('li', { className: 'premiacao-auditoria-linha', key: l.motoristaId },
+                    h('strong', null, l.motoristaNome),
+                    h('span', { className: 'tag ' + (situacoes.find(([situacao]) => situacao === l.status)?.[1] || 'tag-neutro') }, l.status),
+                    h('div', { className: 'premiacao-auditoria-acoes' },
+                    h('button', { type: 'button', className: 'btn btn-s btn-sm', onClick: () => abrir(l) }, aba === 'relatorios' || !editar || l.status === 'Fechada' ? 'Consultar' : l.status === 'Em preenchimento' ? 'Retomar avaliação' : 'Abrir avaliação'),
                     aba === 'relatorios' && l.status !== 'Não realizada' && h('button', {
                         className: 'btn btn-s',
                         onClick: () => {
@@ -326,10 +338,10 @@ function PainelAuditoriaInterna({ competencia, setCompetencia, abrir, editar }) 
                                 setMensagem(e.message);
                             });
                         }
-                    }, 'Gerar relatório')))));
+                     }, 'Gerar relatório'))))) : h('p', { className: 'muted' }, 'Nenhuma avaliação para os filtros selecionados.')));
 }
 
-function RascunhoAuditoria({ linha, competencia, onClose, editar }) {
+function RascunhoAuditoria({ linha, competencia, onClose, editar, onAlterar }) {
     const h = React.createElement;
     const [fechada, setFechada] = useState(null);
     const [modelo, setModelo] = useState(null);
@@ -338,6 +350,12 @@ function RascunhoAuditoria({ linha, competencia, onClose, editar }) {
     const [mensagem, setMensagem] = useState('');
     const [salvando, setSalvando] = useState(false);
     const [fotoAberta, setFotoAberta] = useState(null);
+    const dialogo = React.useRef(null);
+    useEffect(() => {
+        const elemento = dialogo.current;
+        elemento.showModal();
+        return () => elemento.close();
+    }, []);
     useEffect(() => () => { if (fotoAberta) URL.revokeObjectURL(fotoAberta); }, [fotoAberta]);
     const rota = '/admin/premiacao/auditoria?' + new URLSearchParams({ motoristaId: linha.motoristaId, competencia });
     useEffect(() => {
@@ -358,6 +376,7 @@ function RascunhoAuditoria({ linha, competencia, onClose, editar }) {
             const r = await ApiService._req('POST', rota, { respostas, fechar });
             if (r.rascunho.resultado) { setFechada(r.rascunho.resultado); setModelo(r.rascunho.modelo); setAutomaticas(r.rascunho.automaticas); }
             setRespostas(r.rascunho.respostas);
+            onAlterar();
             setMensagem(fechar ? 'Auditoria fechada e conferência registrada em Descontos.' : 'Rascunho salvo. Você pode fechar e retomar em Avaliações, na mesma competência e motorista.');
         } catch (e) { setMensagem(e.message); }
         finally { setSalvando(false); }
@@ -367,6 +386,7 @@ function RascunhoAuditoria({ linha, competencia, onClose, editar }) {
         setMensagem('');
         try {
             await ApiService._req('POST', rota, { reabrir: true });
+            onAlterar();
             setFechada(null);
             setAutomaticas({});
             const r = await ApiService._req('GET', rota);
@@ -400,49 +420,64 @@ function RascunhoAuditoria({ linha, competencia, onClose, editar }) {
             setFotoAberta(URL.createObjectURL(await r.blob()));
         } catch (e) { setMensagem(e.message); }
     };
-    return h(Modal, { titulo: 'Auditoria interna mensal', onClose },
-        h('p', null, linha.motoristaNome + ' · ' + competencia),
-        mensagem && h('p', { role: 'status' }, mensagem),
-        fotoAberta && h('div', null,
-            h('img', { src: fotoAberta, alt: 'Evidência da auditoria', style: { maxWidth: '100%', maxHeight: '35vh' } }),
-            h('button', { type: 'button', className: 'btn btn-s', onClick: () => setFotoAberta(null) }, 'Fechar foto')),
-        !modelo && !mensagem && h('p', null, 'Carregando formulário…'),
-        modelo && h('div', { style: { maxHeight: '55vh', overflowY: 'auto' } },
-            h('p', { className: 'muted' }, modelo.formulario + ' · Revisão ' + modelo.revisao),
-            modelo.perguntas.map(p => h('section', { className: 'card', key: p.id },
-                h('strong', null, p.ordem + '. ' + p.titulo),
+    const somenteLeitura = salvando || !editar || !!fechada;
+    const perguntas = modelo?.perguntas || [];
+    const renderPergunta = p => h('section', { className: 'premiacao-auditoria-item', key: p.id },
+                h('div', { className: 'premiacao-auditoria-item-titulo' },
+                    h('h4', null, p.ordem + '. ' + p.titulo),
+                    p.tipo !== 'MANUAL' && h('span', { className: 'tag ' + (automaticas[p.tipo]?.nota == null ? 'tag-pend' : 'tag-ok') },
+                        automaticas[p.tipo]?.nota == null ? 'Pendente' : 'Nota ' + automaticas[p.tipo].nota)),
                 h('p', { className: 'muted' }, p.descricao),
                 p.tipo !== 'MANUAL' ? h(React.Fragment, null,
-                    h('p', null, 'Nota automática: ' + (automaticas[p.tipo]?.nota ?? 'Pendente')),
-                    h('p', { className: 'muted' }, automaticas[p.tipo]?.motivo || 'Dados automáticos indisponíveis.'),
+                    h('p', { className: 'premiacao-auditoria-retorno' }, automaticas[p.tipo]?.motivo || 'Dados automáticos indisponíveis.'),
                     automaticas[p.tipo]?.evidencias?.length > 0 && h('details', null,
                         h('summary', null, 'Ver evidências'),
                         automaticas[p.tipo].evidencias.map((item, indice) => h('p', { key: indice }, p.tipo === 'PBT'
                             ? [item.data, item.placa, item.notaFiscal ? 'NF ' + item.notaFiscal : 'Carga ' + item.cargaId, item.pesoKg + ' kg', item.minimo + ' a ' + item.maximo + ' kg', item.situacao.replaceAll('_', ' ')].join(' · ')
                             : [item.periodo, item.frequencia, 'Veículo ' + item.veiculoId, item.cumprido ? 'Cumprido' : 'Faltante'].join(' · '))))) :
-                    h(React.Fragment, null,
+                    h('div', { className: 'premiacao-auditoria-campos' },
                         h('label', null, 'Nota', h('select', {
-                            disabled: salvando || !editar || !!fechada, value: respostas[p.id]?.nota ?? '',
+                            disabled: somenteLeitura, value: respostas[p.id]?.nota ?? '',
                             onChange: e => atualizar(p.id, 'nota', e.target.value ? Number(e.target.value) : null)
                         }, h('option', { value: '' }, 'Selecione'), modelo.notas.map(n => h('option', { key: n, value: n }, n)))),
                         h('label', null, 'Justificativa', h('textarea', {
-                            disabled: salvando || !editar || !!fechada, maxLength: 1500, value: respostas[p.id]?.justificativa || '',
+                            disabled: somenteLeitura, maxLength: 1500, rows: 2, value: respostas[p.id]?.justificativa || '',
                             onChange: e => atualizar(p.id, 'justificativa', e.target.value)
                         })),
-                        respostas[p.id]?.nota === 1 && h('label', null, 'Foto da evidência (JPEG ou PNG, até 500 KB)', h('input', {
-                            type: 'file', accept: 'image/jpeg,image/png', disabled: salvando || !editar || !!fechada,
+                        respostas[p.id]?.nota === 1 && h('label', { className: 'premiacao-auditoria-foto' }, 'Foto da evidência (JPEG ou PNG, até 500 KB)', h('input', {
+                            type: 'file', accept: 'image/jpeg,image/png', disabled: somenteLeitura,
                             onChange: e => selecionarFoto(p.id, e.target.files?.[0])
                         })),
                         respostas[p.id]?.nota === 1 && respostas[p.id]?.fotoNova && h('img', { src: respostas[p.id].fotoNova, alt: 'Foto selecionada', style: { maxWidth: 160, maxHeight: 120 } }),
                         respostas[p.id]?.nota === 1 && respostas[p.id]?.foto && h('button', { type: 'button', className: 'btn btn-s', onClick: () => verFoto(p.id) }, 'Ver foto salva')
-                    )
-            ))
-        ),
-        fechada && editar && h('button', { className: 'btn btn-s', disabled: salvando, onClick: reabrir }, 'Reabrir auditoria'),
-        fechada && h('p', null, 'Auditoria fechada · Desconto ' + brl(fechada.valorCentavos / 100)),
-        modelo && h('p', { role: 'status' }, resumoConformidadeAuditoria(modelo, Object.fromEntries(modelo.perguntas.map(p => [p.id, automaticas[p.tipo] || respostas[p.id]])))),
-        modelo && editar && !fechada && h('button', { className: 'btn btn-p', disabled: salvando || !editar || !!fechada, onClick: () => salvar() }, salvando ? 'Salvando…' : 'Salvar rascunho'),
-        modelo && editar && !fechada && h('button', { className: 'btn btn-p', disabled: salvando, onClick: () => salvar(true) }, 'Fechar auditoria'));
+                    ));
+    const grupos = [
+        ['Retornos automáticos', perguntas.filter(p => p.tipo !== 'MANUAL')],
+        ['Avaliação manual', perguntas.filter(p => p.tipo === 'MANUAL')]
+    ];
+    return h('dialog', { ref: dialogo, className: 'premiacao-auditoria-dialogo', 'aria-labelledby': 'premiacao-auditoria-titulo',
+        onCancel: e => { e.preventDefault(); if (!salvando) onClose(); } },
+        h('header', { className: 'premiacao-auditoria-dialogo-topo' },
+            h('div', null,
+                h('h2', { id: 'premiacao-auditoria-titulo' }, 'Auditoria interna mensal'),
+                h('p', null, h('strong', null, linha.motoristaNome), ' · ', mesLabel(competencia.slice(5) + '/' + competencia.slice(0, 4)), '/', competencia.slice(0, 4)),
+                modelo && h('small', { className: 'muted' }, modelo.formulario + ' · Revisão ' + modelo.revisao)),
+            h('button', { type: 'button', className: 'btn btn-g btn-sm', disabled: salvando, onClick: onClose }, 'Fechar')),
+        h('div', { className: 'premiacao-auditoria-dialogo-corpo' },
+            !modelo && !mensagem && h('p', { role: 'status' }, 'Carregando formulário…'),
+            grupos.filter(([, itens]) => itens.length).map(([titulo, itens]) => h('section', { key: titulo, className: 'premiacao-auditoria-grupo' },
+                h('h3', null, titulo), h('div', { className: 'premiacao-auditoria-itens' }, itens.map(renderPergunta))))),
+        fotoAberta && h('div', { className: 'premiacao-auditoria-foto-aberta' },
+            h('img', { src: fotoAberta, alt: 'Evidência da auditoria' }),
+            h('button', { type: 'button', className: 'btn btn-s', onClick: () => setFotoAberta(null) }, 'Fechar foto')),
+        h('footer', { className: 'premiacao-auditoria-dialogo-rodape' },
+            mensagem && h('p', { role: 'status' }, mensagem),
+            fechada && h('p', null, h('strong', null, 'Auditoria fechada'), ' · Desconto ', brl(fechada.valorCentavos / 100)),
+            modelo && h('p', { role: 'status' }, resumoConformidadeAuditoria(modelo, Object.fromEntries(perguntas.map(p => [p.id, p.tipo === 'MANUAL' ? respostas[p.id] : automaticas[p.tipo]])))),
+            h('div', { className: 'premiacao-auditoria-acoes' },
+                fechada && editar && h('button', { type: 'button', className: 'btn btn-s', disabled: salvando, onClick: reabrir }, 'Reabrir auditoria'),
+                modelo && editar && !fechada && h('button', { type: 'button', className: 'btn btn-s', disabled: salvando, onClick: () => salvar() }, 'Salvar rascunho'),
+                modelo && editar && !fechada && h('button', { type: 'button', className: 'btn btn-p', disabled: salvando, onClick: () => salvar(true) }, salvando ? 'Salvando…' : 'Fechar auditoria'))));
 }
 
 function RegrasDescontoAuditoria({ editar }) {
@@ -451,6 +486,7 @@ function RegrasDescontoAuditoria({ editar }) {
     const [regras, setRegras] = useState([]);
     const categorias = { AUDITORIA: 'Auditoria Interna', MULTAS: 'Multas', NOTIFICACOES: 'Notificação / Advertência' };
     const [categoria, setCategoria] = useState('AUDITORIA');
+    const [formAberto, setFormAberto] = useState(false);
     const [edicao, setEdicao] = useState(false);
     const [ativo, setAtivo] = useState(true);
     const [meta, setMeta] = useState('85');
@@ -462,6 +498,22 @@ function RegrasDescontoAuditoria({ editar }) {
     useEffect(() => {
         ApiService._req('GET', rota).then(r => setRegras(r.regras)).catch(e => setMensagem(e.message));
     }, []);
+    const abrirRegra = r => {
+        setEdicao(r?.vigencia || false);
+        setCategoria(r?.categoria || 'AUDITORIA');
+        setVigencia(r?.vigencia || '');
+        setVigenciaFim(r?.vigenciaFim || '');
+        setMeta(String(r?.meta ?? 85));
+        setValor(r ? String(r.valorCentavos / 100) : '');
+        setAtivo(r?.ativo !== false);
+        setMensagem('');
+        setFormAberto(true);
+    };
+    const fecharRegra = () => {
+        if (salvando) return;
+        setMensagem('');
+        setFormAberto(false);
+    };
     const salvar = async e => {
         e.preventDefault();
         setSalvando(true);
@@ -470,18 +522,16 @@ function RegrasDescontoAuditoria({ editar }) {
             const r = await ApiService._req(edicao ? 'PATCH' : 'POST', rota, { categoria, vigencia, vigenciaOriginal: edicao || undefined, vigenciaFim, ativo, meta: categoria === 'AUDITORIA' ? Number(meta) : null, valorCentavos: Math.round(Number(valor) * 100) });
             setRegras(atuais => [...atuais.filter(x => (x.categoria || 'AUDITORIA') !== categoria || x.vigencia !== (edicao || vigencia)), r.regra].sort((a, b) => b.vigencia.localeCompare(a.vigencia)));
             setMensagem(edicao ? 'Regra atualizada.' : 'Regra cadastrada.');
-            setEdicao(false);
-            setAtivo(true);
-            setVigencia('');
-            setVigenciaFim('');
-            setValor('');
+            setFormAberto(false);
         } catch (erro) { setMensagem(erro.message); }
         finally { setSalvando(false); }
     };
     return h('section', { className: 'card premiacao-config-card' },
-        h('div', { className: 'premiacao-config-titulo' },
-            h('h3', null, 'Regras de desconto'),
-            h('p', { className: 'muted' }, 'Valores por ocorrência e critérios da auditoria, com vigência definida.')),
+        h('div', { className: 'premiacao-metas-cabecalho' },
+            h('div', { className: 'premiacao-config-titulo' },
+                h('h3', null, 'Regras de desconto'),
+                h('p', { className: 'muted' }, 'Valores por ocorrência e critérios da auditoria, com vigência definida.')),
+            editar && h('button', { type: 'button', className: 'btn btn-p', onClick: () => abrirRegra() }, '+ Criar nova regra')),
         regras.length ? h('div', { className: 'premiacao-tabela-scroll', role: 'region', 'aria-label': 'Regras de desconto cadastradas', tabIndex: 0 }, h('table', { className: 'premiacao-tabela-regras' },
             h('thead', null, h('tr', null, ['Categoria', 'Vigência', 'Conformidade mínima', 'Desconto', 'Status', 'Ações'].map(t => h('th', { key: t }, t)))),
             h('tbody', null, regras.map(r => h('tr', { key: (r.categoria || 'AUDITORIA') + r.vigencia },
@@ -490,12 +540,9 @@ function RegrasDescontoAuditoria({ editar }) {
                 h('td', null, r.meta == null ? '—' : r.meta + '%'),
                 h('td', null, h('b', { className: 'num' }, brl(r.valorCentavos / 100)), h('small', { className: 'premiacao-celula-ajuda' }, r.meta == null ? 'Por ocorrência' : 'Quando abaixo da meta')),
                 h('td', null, h('span', { className: 'tag ' + (r.ativo === false ? 'tag-neutro' : 'tag-ok') }, r.ativo === false ? 'Inativa' : 'Ativa')),
-                h('td', null, editar && h('button', { type: 'button', className: 'btn btn-s btn-sm', onClick: () => { setEdicao(r.vigencia); setCategoria(r.categoria || 'AUDITORIA'); setVigencia(r.vigencia); setVigenciaFim(r.vigenciaFim || ''); setMeta(String(r.meta ?? 85)); setValor(String(r.valorCentavos / 100)); setAtivo(r.ativo !== false); } }, 'Editar')))))))
+                h('td', null, editar && h('button', { type: 'button', className: 'btn btn-s btn-sm', onClick: () => abrirRegra(r) }, 'Editar')))))))
             : h('p', { className: 'muted' }, 'Nenhuma regra cadastrada.'),
-        editar && h('details', { className: 'premiacao-regra-editor', open: Boolean(edicao) || undefined },
-            h('summary', null,
-                h('span', null, h('b', null, edicao ? 'Editar regra de desconto' : 'Cadastrar nova regra'), h('small', null, 'Categoria, valor e período de validade')),
-                h('span', { className: 'premiacao-editor-seta', 'aria-hidden': true }, '⌄')),
+        editar && formAberto && h(Modal, { titulo: edicao ? 'Editar regra de desconto' : 'Criar nova regra de desconto', onClose: fecharRegra, large: true },
             h('form', { onSubmit: salvar },
                 h('div', { className: 'premiacao-regra-campos' },
                     h('label', null, h('span', null, 'Categoria'), h('select', { value: categoria, disabled: edicao, onChange: e => { setCategoria(e.target.value); setValor(e.target.value === 'AUDITORIA' ? '' : '50'); } }, Object.entries(categorias).map(([id, nome]) => h('option', { key: id, value: id }, nome)))),
@@ -507,9 +554,70 @@ function RegrasDescontoAuditoria({ editar }) {
                 h('div', { className: 'premiacao-regra-rodape' },
                     h('span', { className: 'muted' }, categoria === 'AUDITORIA' ? 'O desconto é aplicado quando a conformidade fica abaixo da meta.' : 'O valor é aplicado a cada ocorrência.'),
                     h('div', { className: 'premiacao-regra-acoes' },
-                        edicao && h('button', { type: 'button', className: 'btn btn-g btn-sm', onClick: () => { setEdicao(false); setAtivo(true); setVigencia(''); setVigenciaFim(''); setValor(''); } }, 'Cancelar edição'),
-                        h('button', { type: 'submit', className: 'btn btn-p btn-sm', disabled: salvando }, salvando ? 'Salvando…' : edicao ? 'Salvar alterações' : 'Cadastrar regra'))))),
-        mensagem && h('p', { className: 'premiacao-regra-mensagem', role: 'status' }, mensagem));
+                        h('button', { type: 'button', className: 'btn btn-g btn-sm', disabled: salvando, onClick: fecharRegra }, 'Cancelar'),
+                        h('button', { type: 'submit', className: 'btn btn-p btn-sm', disabled: salvando }, salvando ? 'Salvando…' : edicao ? 'Salvar alterações' : 'Cadastrar regra'))),
+                mensagem && h('p', { className: 'premiacao-regra-mensagem', role: 'status' }, mensagem))),
+        !formAberto && mensagem && h('p', { className: 'premiacao-regra-mensagem', role: 'status' }, mensagem));
+}
+
+function VisaoGeralPremiacao({ competencia, setCompetencia, verMetas, verDescontos, abrirPendencias }) {
+    const h = React.createElement;
+    const [metas, setMetas] = useState(null);
+    const [resumo, setResumo] = useState(null);
+    useEffect(() => {
+        if (!verMetas) return;
+        let ativo = true;
+        ApiService.admPremiacaoMetas().then(dados => { if (ativo) setMetas({ dados }); })
+            .catch(() => { if (ativo) setMetas({ erro: true }); });
+        return () => { ativo = false; };
+    }, [verMetas]);
+    useEffect(() => {
+        if (!verDescontos) return;
+        let ativo = true;
+        ApiService.admPremiacaoDescontos(competencia).then(dados => { if (ativo) setResumo({ competencia, dados }); })
+            .catch(() => { if (ativo) setResumo({ competencia, erro: true }); });
+        return () => { ativo = false; };
+    }, [competencia, verDescontos]);
+    const atual = resumo?.competencia === competencia ? resumo : null;
+    const dados = atual?.dados;
+    const [ano, mes] = competencia.split('-').map(Number);
+    const inicio = competencia + '-01';
+    const fim = new Date(Date.UTC(ano, mes, 0)).toISOString().slice(0, 10);
+    const naCompetencia = metas?.dados?.metas?.filter(m => {
+        const de = m.vigenciaInicio || m.vigIni;
+        const ate = m.vigenciaFim || m.vigFim;
+        return m.ativo !== false && de && de <= fim && (!ate || ate >= inicio);
+    }).length;
+    const pendencias = Object.entries(dados?.pendencias || {});
+    const motoristas = dados?.elegiveis?.length ?? 0;
+    const cartoes = [
+        ...(verMetas ? [['Metas na competência', naCompetencia]] : []),
+        ...(verDescontos ? [
+            ['Motoristas elegíveis', dados && motoristas],
+            ['Conferências registradas', dados?.descontos?.length],
+            ['Conferências pendentes', dados && pendencias.reduce((total, [, lista]) => total + lista.length, 0)]
+        ] : [])
+    ];
+    return h('section', { className: 'premiacao-visao-geral', 'aria-label': 'Painel da Premiação' },
+        h('div', { className: 'premiacao-filtros' },
+            h('label', null, 'Competência', h('input', { type: 'month', value: competencia, onChange: e => e.target.value && setCompetencia(e.target.value) }))),
+        !cartoes.length && h('p', { className: 'muted' }, 'Seu perfil tem acesso ao Painel. Os indicadores dependem do acesso a Metas ou Descontos.'),
+        cartoes.length > 0 && h('div', { className: 'premiacao-indicadores' }, cartoes.map(([rotulo, valor]) =>
+            h('div', { key: rotulo, className: 'card premiacao-indicador' }, h('span', null, rotulo), h('strong', { className: 'num' }, valor ?? '—')))),
+        ((verMetas && !metas) || (verDescontos && !atual)) && h('p', { role: 'status', className: 'muted' }, 'Carregando indicadores…'),
+        (metas?.erro || atual?.erro) && h('p', { role: 'status' }, 'Não foi possível carregar todos os indicadores desta competência.'),
+        dados && h('section', { className: 'card premiacao-conferencias' },
+            h('h3', null, 'Conferência por categoria'),
+            pendencias.map(([categoria, lista]) => {
+                const conferidos = motoristas - lista.length;
+                return h('div', { key: categoria, className: 'premiacao-conferencia-linha' },
+                    h('strong', null, categoria),
+                    h('div', { className: 'premiacao-conferencia-progresso' },
+                        h('span', null, conferidos, ' de ', motoristas, ' conferidos'),
+                        motoristas > 0 && h('progress', { 'aria-label': categoria, value: conferidos, max: motoristas })),
+                    lista.length > 0 ? h('button', { className: 'btn btn-s btn-sm', type: 'button', onClick: () => abrirPendencias(categoria), 'aria-label': 'Ver pendências de ' + categoria }, lista.length + (lista.length === 1 ? ' pendente' : ' pendentes')) :
+                        h('span', { className: 'tag ' + (motoristas ? 'tag-ok' : 'tag-neutro') }, motoristas ? 'Em dia' : 'Sem motoristas'));
+            })));
 }
 
 function AdmPremiacao({ st, setSt, toast, user }) {
@@ -547,14 +655,12 @@ function AdmPremiacao({ st, setSt, toast, user }) {
             toast('Erro ao carregar descontos: ' + e.message);
         }
     };
-    const carregarAtual = async () => {
+    useEffect(() => {
         if (sub === 'metas')
-            return carregarMetas();
+            carregarMetas();
         if (sub === 'desc')
-            return carregarDescontos();
-        await Promise.all([carregarMetas(), carregarDescontos()]);
-    };
-    useEffect(() => { carregarAtual(); }, [sub, competencia]);
+            carregarDescontos();
+    }, [sub, competencia]);
     const statusMeta = m => {
         const hoje = HOJE;
         if (m.ativo === false)
@@ -665,6 +771,7 @@ function AdmPremiacao({ st, setSt, toast, user }) {
         setNovoDesc(v => ({ ...v, itemId: undefined, motoristaId: '', motoristaNome: '', categoria, situacao: 'Sem ocorrência', quantidade: 0, valor: 0, percentual: 0, dataOcorrencia: '', motivo: '' }));
     };
     const [rascunhoAuditoria, setRascunhoAuditoria] = useState(null);
+    const [revisaoAuditoria, setRevisaoAuditoria] = useState(0);
     const prepararConferencia = linha => {
         if (linha.categoria === 'Auditoria Interna' && pode(user, 'auditoria.visualizar')) {
             setSub('auditoria');
@@ -688,22 +795,10 @@ function AdmPremiacao({ st, setSt, toast, user }) {
                 pode(user, 'metas.visualizar') && React.createElement("button", { className: 'subtab' + (sub === 'metas' ? ' on' : ''), onClick: () => setSub('metas') }, "Metas"),
                 pode(user, 'descontos.visualizar') && React.createElement("button", { className: 'subtab' + (sub === 'desc' ? ' on' : ''), onClick: () => setSub('desc') }, "Descontos"),
                 pode(user, "auditoria.visualizar") && React.createElement("button", { className: "subtab" + (sub === "auditoria" ? " on" : ""), onClick: () => setSub("auditoria") }, "Auditoria Interna"))),
-        sub === 'painel' && pode(user, 'premiacao.visualizar') && React.createElement(React.Fragment, null,
-            React.createElement("div", { className: "form-grid", style: { marginBottom: 12 } },
-                React.createElement("div", null,
-                    React.createElement("label", { htmlFor: "adm-premiacao-competencia" }, "Compet\u00EAncia"),
-                    React.createElement("input", { id: "adm-premiacao-competencia", name: "adm-premiacao-competencia", autoComplete: "off", type: "month", value: competencia, onChange: e => setCompetencia(e.target.value) }))),
-            React.createElement("div", { className: "kpis" },
-                React.createElement("div", { className: "kpi" },
-                    React.createElement("span", null, "Metas cadastradas"),
-                    React.createElement("b", null, (painel.metas || []).length)),
-                React.createElement("div", { className: "kpi" },
-                    React.createElement("span", null, "Motoristas eleg\u00EDveis"),
-                    React.createElement("b", null, (painel.elegiveis || []).length)),
-                React.createElement("div", { className: "kpi" },
-                    React.createElement("span", null, "Descontos lan\u00E7ados"),
-                    React.createElement("b", null, (painel.descontos || []).filter(d => d.competencia === competencia).length))),
-            React.createElement("div", { className: "aviso-box" }, "Vis\u00E3o geral da premia\u00E7\u00E3o na compet\u00EAncia selecionada. O acesso a Metas e Descontos \u00E9 controlado separadamente pelo perfil.")),
+        sub === 'painel' && pode(user, 'premiacao.visualizar') && React.createElement(VisaoGeralPremiacao, {
+            competencia, setCompetencia, verMetas: pode(user, 'metas.visualizar'), verDescontos: pode(user, 'descontos.visualizar'),
+            abrirPendencias: categoria => { setFMotorista(''); setFBuscaDesc(''); selecionarCategoria(categoria); setSub('desc'); }
+        }),
         sub === 'metas' && pode(user, 'metas.visualizar') && React.createElement(React.Fragment, null,
             React.createElement(RegrasDescontoAuditoria, { editar: pode(user, 'metas.editar') }),
             React.createElement("section", { className: "card premiacao-config-card premiacao-metas-card" },
@@ -882,8 +977,8 @@ function AdmPremiacao({ st, setSt, toast, user }) {
                         }),
                         !acompanhamentoDescontos.length && React.createElement("tr", null,
                             React.createElement("td", { colSpan: "7", className: "muted", style: { textAlign: 'center', padding: 24 } }, "Nenhum registro encontrado para os filtros selecionados.")))))),
-        sub === 'auditoria' && pode(user, 'auditoria.visualizar') && React.createElement(PainelAuditoriaInterna, { competencia, setCompetencia, abrir: setRascunhoAuditoria, editar: pode(user, 'auditoria.editar') }),
-        rascunhoAuditoria && React.createElement(RascunhoAuditoria, { linha: rascunhoAuditoria, competencia, editar: pode(user, 'auditoria.editar'), onClose: () => setRascunhoAuditoria(null) }),
+        sub === 'auditoria' && pode(user, 'auditoria.visualizar') && React.createElement(PainelAuditoriaInterna, { competencia, setCompetencia, abrir: setRascunhoAuditoria, editar: pode(user, 'auditoria.editar'), revisao: revisaoAuditoria }),
+        rascunhoAuditoria && React.createElement(RascunhoAuditoria, { linha: rascunhoAuditoria, competencia, editar: pode(user, 'auditoria.editar'), onClose: () => setRascunhoAuditoria(null), onAlterar: () => setRevisaoAuditoria(v => v + 1) }),
         edit &&
             React.createElement(Modal, { titulo: edit.itemId ? 'Editar meta' : 'Incluir meta', onClose: () => setEdit(null) },
                 React.createElement("div", { className: "form-grid" },
