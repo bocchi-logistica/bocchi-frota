@@ -40,8 +40,10 @@ function FiltroMultiploIndicadores({ nome, selecionados, mudar, opcoes }) {
     const [busca, setBusca] = React.useState('');
     const normalizar = texto => texto.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
     const termo = normalizar(busca.trim());
-    const visiveis = opcoes.filter(([,rotulo]) => normalizar(String(rotulo)).includes(termo));
-    const unico = opcoes.find(([id])=>id===selecionados[0])?.[1] ?? selecionados[0];
+    const opcoesPlaca = nome === 'Placa' ? [...opcoes,
+        ...selecionados.filter(id=>!opcoes.some(([chave])=>chave===id)).map(id=>[id,nomePlacaDespesa(id==='sem'?'':id)])] : opcoes;
+    const visiveis = opcoesPlaca.filter(([,rotulo]) => normalizar(String(rotulo)).includes(termo));
+    const unico = opcoesPlaca.find(([id])=>id===selecionados[0])?.[1] ?? selecionados[0];
     const resumo = !selecionados.length ? 'Todos' : selecionados.length === 1 ? unico : selecionados.length+' selecionados';
     React.useEffect(()=>{
         if (!aberto) return;
@@ -63,7 +65,7 @@ function FiltroMultiploIndicadores({ nome, selecionados, mudar, opcoes }) {
             }},
             h('summary',{'aria-label':nome+': '+resumo},h('span',null,resumo),h('span',{'aria-hidden':true},'⌄')),
             h('div',{className:'ind-seletor-painel'},
-                opcoes.length>8 && h('input',{type:'search','aria-label':'Buscar em '+nome,placeholder:'Buscar…',
+                opcoesPlaca.length>8 && h('input',{type:'search','aria-label':'Buscar em '+nome,placeholder:'Buscar…',
                     value:busca,onChange:e=>setBusca(e.target.value)}),
                 h('button',{type:'button',className:'btn btn-s btn-sm',disabled:!selecionados.length,
                     onClick:()=>mudar([])},'Selecionar todos'),
@@ -73,6 +75,17 @@ function FiltroMultiploIndicadores({ nome, selecionados, mudar, opcoes }) {
                             onChange:e=>mudar(e.target.checked ? [...selecionados,id] : selecionados.filter(v=>v!==id))}),
                         h('span',null,rotulo))),
                     !visiveis.length && h('p',{className:'muted'},'Nenhuma opção encontrada.')))));
+}
+
+function acaoFiltroPlaca(filtro, placa, rotulo = placa) {
+    const ativa = filtro.placas.includes(placa);
+    return {type:'button','aria-pressed':ativa,
+        'aria-label':(ativa?'Remover filtro de placa ':'Filtrar por placa ')+rotulo,
+        onClick:()=>filtro.alternar(placa)};
+}
+
+function botaoPlacaIndicadores(filtro, placa, rotulo = placa) {
+    return React.createElement('button',{...acaoFiltroPlaca(filtro,placa,rotulo),className:'ind-placa-botao'},rotulo);
 }
 
 function IndicadoresFrotaPesada() {
@@ -147,7 +160,8 @@ function IndicadoresFrotaPesada() {
     const comMeta = linhas.filter(linha => linha.meta !== null).length;
     const select = (nome, selecionados, mudar, opcoes) =>
         h(FiltroMultiploIndicadores,{nome,selecionados,mudar,opcoes});
-    const alternarPlaca = p => setPlaca(v=>v.includes(p)?v.filter(id=>id!==p):[...v,p]);
+    const filtroPlaca = {placas:placa,mudar:setPlaca,
+        alternar:p=>setPlaca(v=>v.includes(p)?v.filter(id=>id!==p):[...v,p])};
     const card = (titulo, valor, detalhe, destaque) => h('div',{key:titulo,className:'card ind-kpi' + (destaque?' ind-destaque':'')},
         h('small',{className:'ind-kpi-titulo'},titulo),h('strong',{className:'ind-valor num'},valor),
         h('small',null,detalhe));
@@ -226,7 +240,11 @@ function IndicadoresFrotaPesada() {
         @media(max-width:620px){.ind-ranking-tabela th:first-child{width:39%}.ind-ranking-tabela :is(th,td){padding:5px}.ind-ranking-medida{grid-template-columns:1fr;gap:4px}.ind-ranking-medida .num{text-align:left}}
         .ind-grafico-dados{max-height:280px;overflow-y:auto;display:grid;gap:3px;margin-top:10px}
         .ind-grafico-linha{display:grid;grid-template-columns:82px minmax(24px,1fr) minmax(112px,auto);gap:10px;align-items:center;width:100%;padding:7px 0;text-align:left;color:inherit;font-size:12px}
-        button.ind-grafico-linha:hover{background:#f5f8f5;border-radius:6px}
+        .ind-placa-botao{padding:6px 8px;border-radius:6px;color:var(--mata);font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;white-space:nowrap;cursor:pointer}
+        button:is(.ind-grafico-linha,.ind-despesa-barra-linha,.ind-resultado-linha){width:100%;text-align:left;color:inherit;border-radius:6px;cursor:pointer}
+        button:is(.ind-grafico-linha,.ind-despesa-barra-linha,.ind-resultado-linha,.ind-placa-botao):hover{background:#f5f8f5}
+        button:is(.ind-grafico-linha,.ind-despesa-barra-linha,.ind-resultado-linha,.ind-placa-botao)[aria-pressed=true]{background:#e8f0eb}
+        button:is(.ind-grafico-linha,.ind-despesa-barra-linha,.ind-resultado-linha,.ind-placa-botao):focus-visible{outline:2px solid var(--mata);outline-offset:-2px}
         @media(min-width:1500px){.ind-kpis{grid-template-columns:repeat(6,minmax(0,1fr))}}
         @media(max-width:1000px){.ind-filtros-principais{grid-template-columns:repeat(2,minmax(0,1fr))}.ind-filtros-extras{grid-template-columns:repeat(2,minmax(0,1fr))}}
         @media(max-width:850px){.ind-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.ind-graficos{grid-template-columns:1fr}}
@@ -241,20 +259,24 @@ function IndicadoresFrotaPesada() {
     `);
     const navegacao = h('nav',{className:'subtabs','aria-label':'Indicadores da frota pesada'},paginas.map(([id,nome]) =>
         h('button',{key:id,type:'button',className:'subtab'+(paginaIndicador===id?' on':''),'aria-pressed':paginaIndicador===id,
-            onClick:()=>{setPaginaIndicador(id);setDetalhe(null);}},nome)));
+            onClick:()=>{
+                if(id!==paginaIndicador && placa.includes('sem')) setPlaca(v=>v.filter(p=>p!=='sem'));
+                setPaginaIndicador(id);
+                setDetalhe(null);
+            }},nome)));
     if (detalhe) return h('section',{className:'ind-conteudo'},estilo,navegacao,
         h(DetalheIndicadoresFrota,{linha:detalhe,motorista,revisao,onVoltar:()=>setDetalhe(null)}));
     if (paginaIndicador === 'despesas') {
-        return h('section', {className:'ind-conteudo'}, estilo, navegacao, h(IndicadorDespesas));
+        return h('section', {className:'ind-conteudo'}, estilo, navegacao, h(IndicadorDespesas,{filtroPlaca}));
     }
     if (paginaIndicador === 'resultado') {
-        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorResultadoFrota));
+        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorResultadoFrota,{filtroPlaca}));
     }
     if (paginaIndicador === 'km') {
-        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorKmConsumo));
+        return h('section',{className:'ind-conteudo'},estilo,navegacao,h(IndicadorKmConsumo,{filtroPlaca}));
     }
 
-    function grafico(titulo, itens, campo, formato, selecionar) {
+    function grafico(titulo, itens, campo, formato, porPlaca = false) {
         const max = Math.max(1,...itens.map(item=>item[campo]));
         return h('details',{className:'card ind-grafico'},h('summary',null,titulo),
             h('div',{className:'ind-grafico-dados'},itens.map(item=>{
@@ -264,8 +286,8 @@ function IndicadoresFrotaPesada() {
                     h('span',{key:'barra','aria-hidden':true,style:{flex:1,height:12,borderRadius:10,background:'#e9eeea'}},
                         h('span',{style:{display:'block',height:'100%',width:Math.max(0,item[campo]/max*100)+'%',background:cor,borderRadius:10}})),
                     h('span',{key:'valor',style:{minWidth:105,textAlign:'right',fontVariantNumeric:'tabular-nums'}},formato(item[campo]))];
-                return h(selecionar?'button':'div',{key:item.nome,type:selecionar?'button':undefined,
-                    onClick:selecionar?()=>selecionar(item.nome):undefined,
+                return h(porPlaca?'button':'div',{key:item.nome,
+                    ...(porPlaca?acaoFiltroPlaca(filtroPlaca,item.nome):{}),
                     title:campo==='faturamento' ? (item.meta===null?'Sem meta válida':'Meta '+moeda(item.meta)) : undefined,
                     className:'ind-grafico-linha'},conteudo);
             })));
@@ -312,8 +334,8 @@ function IndicadoresFrotaPesada() {
                     h('small',null,'Clique em uma placa no gráfico para filtrar.')),
                 h('div',{className:'ind-graficos'},
                     h('div',{className:'ind-coluna-graficos'},
-                        grafico('Faturamento por placa',placas,'faturamento',moeda,alternarPlaca),
-                        grafico('Peso transportado por placa',placas,'peso',v=>numero(v)+' t',alternarPlaca)),
+                        grafico('Faturamento por placa',placas,'faturamento',moeda,true),
+                        grafico('Peso transportado por placa',placas,'peso',v=>numero(v)+' t',true)),
                     h('div',{className:'ind-coluna-graficos'},
                         grafico('Faturamento total por mês',meses,'faturamento',moeda),
                         grafico('Peso total por mês',meses,'peso',v=>numero(v)+' t'))),
@@ -325,7 +347,7 @@ function IndicadoresFrotaPesada() {
                             ? cabecalhoOrdenacaoData(t, ordemMes, () => setOrdemMes(v => v === 'asc' ? 'desc' : 'asc'))
                             : h('th',{key:t,scope:'col'},t)))),
                         h('tbody',null,linhasPorMes.map(l=>h('tr',{key:l.mes+'/'+l.placa},
-                            [mesTexto(l.mes),l.placa,
+                            [mesTexto(l.mes),botaoPlacaIndicadores(filtroPlaca,l.placa),
                                 h('span',{title:(l.motoristas||[]).map(m=>m.nome+': cargas de '+dataTexto(m.inicio)+' a '+dataTexto(m.fim)).join(' | ')},nomeMotoristas(l)),
                                 l.anoFabricacao || '—',l.tipo,l.cargas,numero(l.peso),moeda(l.faturamento),l.meta===null?'—':moeda(l.meta),
                                 l.meta===null?'—':moeda(l.faturamento-l.meta)].map((v,i)=>h('td',{key:i},v)),
@@ -446,13 +468,13 @@ const moedaDespesa = new Intl.NumberFormat('pt-BR', {style:'currency',currency:'
 const competenciaDespesa = mes => mes.slice(5) + '/' + mes.slice(0,4);
 const nomePlacaDespesa = placa => placa || 'Geral / sem placa';
 
-function IndicadorDespesas() {
+function IndicadorDespesas({ filtroPlaca }) {
     const h = React.createElement;
     const hoje = HOJE.slice(0,7);
     const [inicio,setInicio] = React.useState(hoje.slice(0,4)+'-01');
     const [fim,setFim] = React.useState(hoje);
     const [despesa,setDespesa] = React.useState([]);
-    const [placa,setPlaca] = React.useState([]);
+    const {placas:placa,mudar:setPlaca} = filtroPlaca;
     const [anoFab,setAnoFab] = React.useState([]);
     const [motorista,setMotorista] = React.useState([]);
     const [tipo,setTipo] = React.useState([]);
@@ -553,7 +575,7 @@ function IndicadorDespesas() {
     ]);
     const situacao = l=>l.meta===null ? null : Math.round((l.valorComMeta ?? l.valor)*100)<=Math.round(l.meta*100);
     const cor = l=>situacao(l)===null ? '#65747b' : situacao(l) ? '#218454' : '#bd4237';
-    function grafico(titulo,itens,exibirParticipacao = false) {
+    function grafico(titulo,itens,{exibirParticipacao = false,porPlaca = false} = {}) {
         const max = Math.max(1,...itens.map(l=>Math.abs(l.valor)));
         return h('details',{className:'card ind-grafico'},
             h('summary',null,titulo),
@@ -564,9 +586,10 @@ function IndicadorDespesas() {
                     legenda += ' · Com meta: ' + moedaDespesa(l.valorComMeta) +
                         ' · Sem meta: ' + moedaDespesa(l.valor-l.valorComMeta);
                 }
-                return h('div',{key:l.nome,className:'ind-despesa-barra-linha',title:legenda},
+                return h(porPlaca?'button':'div',{key:l.nome,className:'ind-despesa-barra-linha',title:legenda,
+                    ...(porPlaca?acaoFiltroPlaca(filtroPlaca,l.nome):{})},
                     h('span',null,l.nome,l.comparacaoParcial && h('small',{className:'muted ind-despesa-meta-parcial'},'Meta parcial')),
-                    h('div',{className:'ind-barra','aria-hidden':true},
+                    h('span',{className:'ind-barra','aria-hidden':true},
                         h('span',{style:{width:Math.abs(l.valor)/max*100+'%',background:cor(l)}})),
                     h('span',{className:'ind-despesa-valores'},
                         h('strong',{className:'num'},moedaDespesa(l.valor)),
@@ -634,11 +657,11 @@ function IndicadorDespesas() {
                     h('small',null,'A média considera placas com lançamentos no mês.')),
                 h('div',{className:'ind-graficos'},
                     h('div',{className:'ind-coluna-graficos'},
-                        grafico('Custo médio mensal por veículo',porVeiculo),
+                        grafico('Custo médio mensal por veículo',porVeiculo,{porPlaca:true}),
                         grafico('Custo médio por veículo em cada mês',mediasMes),
-                        grafico('Custo total por categoria',porCategoria,true)),
+                        grafico('Custo total por categoria',porCategoria,{exibirParticipacao:true})),
                     h('div',{className:'ind-coluna-graficos'},
-                        grafico('Custo total por veículo',totalVeiculo),
+                        grafico('Custo total por veículo',totalVeiculo,{porPlaca:true}),
                         grafico('Custo total por mês',totaisMes),
                         grafico('Custo por ano de fabricação',porAno))),
                 h('details',{className:'card ind-tabela'},
@@ -648,7 +671,7 @@ function IndicadorDespesas() {
                         ['Placa','Tipo','Ano fab.','Lançamentos','Despesa total','Meta','Situação','Ações']
                             .map(t=>h('th',{key:t,scope:'col'},t)))),
                         h('tbody',null,linhasOrdenadas.map(l=>h('tr',{key:l.placa+'/'+l.mes},
-                            ...[competenciaDespesa(l.mes),nomePlacaDespesa(l.placa),l.tipo||'—',l.anoFabricacao??'—',l.quantidade,
+                            ...[competenciaDespesa(l.mes),botaoPlacaIndicadores(filtroPlaca,chavePlaca(l),nomePlacaDespesa(l.placa)),l.tipo||'—',l.anoFabricacao??'—',l.quantidade,
                                 moedaDespesa(l.valor),l.meta===null?'—':moedaDespesa(l.meta)].map((v,i)=>h('td',{key:i},v)),
                             h('td',{style:{color:cor(l),fontWeight:700}},l.meta===null?'Sem meta':situacao(l)?'Dentro da meta':'Fora da meta'),
                             h('td',null,h('button',{className:'btn btn-s btn-sm',type:'button',onClick:()=>setDetalhe(l)},'Detalhar'))))))),

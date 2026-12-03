@@ -5,13 +5,13 @@ const litrosIndicadorKm = valor => valor == null ? '—' : numeroIndicadorKm(val
 const distanciaIndicadorKm = valor => valor == null ? '—' : numeroIndicadorKm(valor)+' km';
 const razaoIndicadorKm = (valor,divisor,formato,sufixo) => divisor>0 ? formato(valor/divisor)+sufixo : '—';
 
-function IndicadorKmConsumo() {
+function IndicadorKmConsumo({ filtroPlaca }) {
     const h = React.createElement;
     const mesAtual = HOJE.slice(0,7);
     const inicioAno = mesAtual.slice(0,4)+'-01';
     const [inicio,setInicio] = React.useState(inicioAno);
     const [fim,setFim] = React.useState(mesAtual);
-    const [placas,setPlacas] = React.useState([]);
+    const {placas,mudar:setPlacas} = filtroPlaca;
     const [tipos,setTipos] = React.useState([]);
     const [revisao,setRevisao] = React.useState(0);
     const [consulta,setConsulta] = React.useState(null);
@@ -88,7 +88,7 @@ function IndicadorKmConsumo() {
             ordenadas.length ? tabelaIndicadorDespesas(
                 ['Mês','Placa','KM rodados','Litros abastecidos','Litros consumidos','KM/L','Saldo recebido','Saldo transferido',
                     'Custo do combustível','Combustível por KM','Despesa total por KM','Ações'],
-                ordenadas.map(l=>[l.placa+l.mes,competenciaDespesa(l.mes),l.placa,distanciaIndicadorKm(l.km),
+                ordenadas.map(l=>[l.placa+l.mes,competenciaDespesa(l.mes),botaoPlacaIndicadores(filtroPlaca,l.placa),distanciaIndicadorKm(l.km),
                     litrosIndicadorKm(l.abastecido),litrosIndicadorKm(l.litros),l.km==null?'—':razaoIndicadorKm(l.km,l.litros,numeroIndicadorKm,''),
                     litrosIndicadorKm(l.saldoEntrada),litrosIndicadorKm(l.saldoSaida),moedaDespesa(l.custoCombustivel),
                     razaoIndicadorKm(l.custoCombustivel,l.km,moedaDespesa,''),
